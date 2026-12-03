@@ -371,6 +371,24 @@ pub fn async_task_state_is_terminal(state: &str) -> bool {
     matches!(state, "completed" | "failed" | "stopped")
 }
 
+/// The turn that produced a completion. Omitted on the wire for an
+/// ordinary prompt (also the default when reading older events).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnCompletionOrigin {
+    #[default]
+    Prompt,
+    AgentInitiated,
+    /// Codeg closed an agent-initiated turn to make room for an admitted prompt.
+    AgentInitiatedSuperseded,
+}
+
+impl TurnCompletionOrigin {
+    fn is_prompt(&self) -> bool {
+        *self == Self::Prompt
+    }
+}
+
 /// Events pushed from Rust backend to frontend via Tauri event system.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -490,6 +508,8 @@ pub enum AcpEvent {
     ToolApproval { approval: ToolApprovalInfo },
     /// Turn completed
     TurnComplete {
+        #[serde(default, skip_serializing_if = "TurnCompletionOrigin::is_prompt")]
+        origin: TurnCompletionOrigin,
         session_id: String,
         stop_reason: String,
         agent_type: String,
@@ -2044,6 +2064,10 @@ pub struct AcpAgentInfo {
     /// for `AgentType::ClaudeCode`.
     pub claude_model_picker: Option<Vec<String>>,
     pub model_provider_id: Option<i32>,
+    /// The format the bound provider is talked to in.
+    pub model_provider_protocol: Option<crate::models::model_provider::ProviderProtocol>,
+    /// The agent's own model value for the bound provider, in its format.
+    pub model_provider_model: Option<String>,
     /// Display icon for a custom ACP agent — normally an inlined
     /// `data:image/…;base64,…` URL (see
     /// `crate::acp::custom_registry::CustomAgentDef::icon_url`). Always `None`

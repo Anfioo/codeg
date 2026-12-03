@@ -91,7 +91,7 @@ fn kill_tree_pass(pid: u32, signal: &str) -> KillPass {
         signal: signal.to_string(),
         ..Default::default()
     };
-    match kill_tree::blocking::kill_tree_with_config(pid, &config) {
+    match crate::process_tree::blocking::kill_tree_with_config(pid, &config) {
         Ok(outputs) => outputs
             .iter()
             .find_map(|o| match o {
@@ -812,6 +812,34 @@ impl ConnectionManager {
 
     fn delegation_snapshot(&self) -> Option<crate::acp::connection::DelegationInjection> {
         self.delegation_injection.get().cloned()
+    }
+
+    /// [`Self::cancel`] for an explicit stop of the work a connection does:
+    /// stops its turn AND every delegated child it runs, the connection itself
+    /// staying up. A plain turn cancel leaves the children running (they are
+    /// background work — see `DelegationBroker::detach_parent_turn`); a
+    /// disconnect cascades by itself.
+    ///
+    /// Queues [`ConnectionCommand::StopWork`], whose handler in the connection
+    /// loop cascades when it runs — reaching a child the stopped turn started
+    /// while the stop waited in the queue — and cancels the children running
+    /// now right away as well (a loop held up on the agent may not read the
+    /// stop for a while).
+    ///
+    /// The right-away sweep goes BEFORE the stop is queued: once queued, the
+    /// loop can handle it, finish the turn and take the next prompt while
+    /// `send_cancel` still awaits the row update — a sweep after it, keyed by
+    /// the connection alone, would then stop that next turn's children.
+    pub async fn cancel_with_delegated_children(
+        &self,
+        db: &DatabaseConnection,
+        conn_id: &str,
+    ) -> Result<(), AcpError> {
+        if let Some(injection) = self.delegation_injection.get() {
+            injection.broker.cancel_children_of_parent(conn_id).await;
+        }
+        self.send_cancel(db, conn_id, ConnectionCommand::StopWork)
+            .await
     }
 
     /// Returns the shared terminal-shell setting consumed by ACP terminal
@@ -2710,6 +2738,19 @@ impl ConnectionManager {
     }
 
     pub async fn cancel(&self, db: &DatabaseConnection, conn_id: &str) -> Result<(), AcpError> {
+        self.send_cancel(db, conn_id, ConnectionCommand::Cancel)
+            .await
+    }
+
+    /// Queue `command` — [`ConnectionCommand::Cancel`] or
+    /// [`ConnectionCommand::StopWork`] — and settle the row the way a cancel
+    /// does.
+    async fn send_cancel(
+        &self,
+        db: &DatabaseConnection,
+        conn_id: &str,
+        command: ConnectionCommand,
+    ) -> Result<(), AcpError> {
         let (cmd_tx, state_arc, emitter) = {
             let connections = self.connections.lock().await;
             let conn = connections
@@ -2722,7 +2763,7 @@ impl ConnectionManager {
             )
         };
         cmd_tx
-            .send(ConnectionCommand::Cancel)
+            .send(command)
             .await
             .map_err(|_| AcpError::ProcessExited)?;
 
@@ -3944,7 +3985,7 @@ impl ConnectionManager {
                 if pid == 0 {
                     continue;
                 }
-                match kill_tree::blocking::kill_tree(pid) {
+                match crate::process_tree::blocking::kill_tree(pid) {
                     Ok(_) => {
                         tracing::info!(
                             "[ACP] disconnect_all backstop killed process tree pid={pid}"
@@ -6707,7 +6748,7 @@ mod tests {
         }
         // Bail-out path still reaps the tree, so a failing test can't leave a
         // `sleep` behind for 30s.
-        let _ = kill_tree::blocking::kill_tree(child.id());
+        let _ = crate::process_tree::blocking::kill_tree(child.id());
         let _ = child.wait();
         panic!("grandchild never recorded its pid");
     }
@@ -6832,7 +6873,7 @@ mod tests {
             "backstop killed a tree whose pid the driver had already cleared"
         );
 
-        let _ = kill_tree::blocking::kill_tree(child.id());
+        let _ = crate::process_tree::blocking::kill_tree(child.id());
         let _ = child.wait();
     }
 
@@ -7088,7 +7129,7 @@ mod tests {
             signal: "SIGKILL".to_string(),
             ..Default::default()
         };
-        let _ = kill_tree::blocking::kill_tree_with_config(child.id(), &config);
+        let _ = crate::process_tree::blocking::kill_tree_with_config(child.id(), &config);
         let _ = child.wait();
         panic!("grandchild never recorded its pid");
     }
@@ -11920,6 +11961,7 @@ mod tests {
             s.turns_completed
         };
         state.write().await.apply_event(&AcpEvent::TurnComplete {
+            origin: Default::default(),
             session_id: "ext".into(),
             stop_reason: "end_turn".into(),
             agent_type: "claude_code".into(),

@@ -43,6 +43,7 @@ use super::workdir;
 use super::{DISPATCH_OWNER_LABEL, OWNER_LABEL};
 use crate::acp::manager::ConnectionManager;
 use crate::acp::reply_turn::{ReplySnapshot, ReplyStep};
+use crate::acp::types::TurnCompletionOrigin;
 use crate::acp::types::{AcpEvent, ConnectionStatus, EventEnvelope, PromptInputBlock};
 use crate::db::entities::personal_agent::{self as agent_entity, BotKind};
 use crate::db::entities::personal_agent_batch::{BatchKind, BatchStatus, BatchTrigger};
@@ -132,6 +133,11 @@ pub struct SegmentState {
     /// `USER.md`) it was last given; a change is sent at the next delivery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_digest: Option<String>,
+    /// The fingerprint of codeg's skill for it (`SKILL.md`, as installed)
+    /// when this segment's agent last started from it or was told to read
+    /// it again; a change — codeg updated — is told at the next delivery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide_digest: Option<String>,
     /// The owner's preferences as this segment's agent was last given them
     /// (`<codeg-prefs>`); a change is sent at the next delivery, with what
     /// changed.
@@ -325,6 +331,39 @@ enum TurnEnd {
     Lost(String),
 }
 
+/// How a question or plan approval of the brain's was settled, for its row.
+#[derive(Debug, Clone, PartialEq)]
+enum Settled {
+    /// The answer that took effect — this one, or whichever came first.
+    Answer(serde_json::Value),
+    /// Withdrawn before any answer (the tool call ended, the connection went).
+    Withdrawn,
+    /// No longer pending, and the event does not say how (an older client).
+    Unknown,
+}
+
+impl Settled {
+    /// From a resolved event's resolution.
+    fn of(resolution: Option<&crate::acp::types::AnswerResolution>) -> Self {
+        match resolution {
+            Some(r) => match &r.answer {
+                Some(a) => Self::Answer(a.clone()),
+                None => Self::Withdrawn,
+            },
+            None => Self::Unknown,
+        }
+    }
+
+    /// From what an answer came to: the answer that took effect either way.
+    fn by(outcome: &crate::acp::types::AnswerOutcome) -> Self {
+        use crate::acp::types::AnswerOutcome;
+        match outcome {
+            AnswerOutcome::Answered(r) | AnswerOutcome::AlreadyAnswered(r) => Self::of(Some(r)),
+            AnswerOutcome::Withdrawn => Self::Withdrawn,
+        }
+    }
+}
+
 /// A delivery's reply as it stood when its end was decided — taken then, not
 /// when it is settled: by then the next turn may have started on the
 /// connection.
@@ -488,7 +527,8 @@ pub struct PersonalAgentEngine {
     /// The host running it, and the other assistants (a message wakes its
     /// receiver). Empty for an engine of its own (tests).
     host: std::sync::Weak<super::host::EngineHost>,
-    /// The primary's id once known (0 until then).
+    /// The primary's id once known (0 until then; minus the deleted one's
+    /// after it is deleted, until another is read: `forget_primary`).
     bot_cache: AtomicI32,
     pub(super) db: AppDatabase,
     pub(super) manager: ConnectionManager,
@@ -507,6 +547,9 @@ pub struct PersonalAgentEngine {
     pub(super) reminder_lock: Mutex<()>,
     /// Serializes opening, moving and concluding rounds of acceptance (7.5).
     pub(super) accept_lock: Mutex<()>,
+    /// Serializes sending additions to the work's bundles: one pass at a
+    /// time, so an addition is never sent twice at once.
+    pub(super) handoff_lock: Mutex<()>,
     /// Serializes answering the owner's checks of messages (10.3): the
     /// same message is checked once at a time.
     pub(super) check_lock: Mutex<()>,
@@ -554,6 +597,10 @@ pub struct PersonalAgentEngine {
     /// in flight carrying them (the tests of the check itself turn it off).
     #[cfg(test)]
     pub(crate) quotes_trusted_for_test: AtomicBool,
+    /// Tests: a project's folder is taken as fit for any dispatch without
+    /// looking at it (the tests of the folder check itself turn it off).
+    #[cfg(test)]
+    pub(crate) folders_trusted_for_test: AtomicBool,
     /// This engine, for what a `&self` path hands to a task of its own (a
     /// merge's later look, a dispatch it starts).
     me: std::sync::Weak<PersonalAgentEngine>,
@@ -587,6 +634,7 @@ impl PersonalAgentEngine {
             card_lock: Mutex::new(()),
             reminder_lock: Mutex::new(()),
             accept_lock: Mutex::new(()),
+            handoff_lock: Mutex::new(()),
             check_lock: Mutex::new(()),
             watch_lock: Mutex::new(()),
             task_sync_lock: Mutex::new(()),
@@ -606,6 +654,8 @@ impl PersonalAgentEngine {
             reply_push: Mutex::new(ReplyPush::default()),
             #[cfg(test)]
             quotes_trusted_for_test: AtomicBool::new(true),
+            #[cfg(test)]
+            folders_trusted_for_test: AtomicBool::new(true),
         })
     }
 
@@ -929,6 +979,9 @@ impl PersonalAgentEngine {
                     self.liveness_tick().await;
                     self.reconcile_handed_over().await;
                     self.poll_task_dispatches().await;
+                    // Off the loop: a send can wait on a session resuming.
+                    let e = self.clone();
+                    tokio::spawn(async move { e.handoff_tick().await });
                     self.acceptance_tick().await;
                 }
                 _ = reconcile.tick() => {
@@ -979,6 +1032,34 @@ impl PersonalAgentEngine {
         if let Some(c) = conn {
             let _ = self.manager.disconnect(&c).await;
         }
+    }
+
+    /// The primary was deleted (4.14), its engine shut down meanwhile
+    /// (`shutdown`): what it held of it is let go — the state of its turn
+    /// and session, the conversations it followed, its id — and it runs on
+    /// as before the primary was set up, for one set up next. A turn's
+    /// settlement in flight is done first: it finds no turn after. Until
+    /// one is set up, what is still told of the old one (a write that began
+    /// before) goes out under `-id`, no one's — never under 0, which a page
+    /// takes for the primary's.
+    pub(super) async fn forget_primary(&self, id: i32) {
+        if self.fixed_bot.is_some() {
+            return;
+        }
+        let _settled = self.pump_lock.lock().await;
+        let conn = {
+            let mut st = self.state.lock().await;
+            let conn = st.connection_id.take();
+            let flush_limit = st.flush_limit;
+            *st = EngineState::default();
+            st.flush_limit = flush_limit;
+            conn
+        };
+        if let Some(c) = conn {
+            let _ = self.manager.disconnect(&c).await;
+        }
+        self.bot_cache.store(-id, Ordering::SeqCst);
+        self.retired.store(false, Ordering::SeqCst);
     }
 
     /// Wait for a turn's settlement in flight (its commit, its cards) and
@@ -1097,7 +1178,8 @@ impl PersonalAgentEngine {
     }
 
     /// The id of this engine's assistant as far as it is known without
-    /// asking the database: 0 before the primary is first read.
+    /// asking the database: 0 before the primary is first read, negative
+    /// once it is deleted (`forget_primary`).
     fn bot_now(&self) -> i32 {
         self.fixed_bot
             .unwrap_or_else(|| self.bot_cache.load(Ordering::SeqCst))
@@ -1112,7 +1194,9 @@ impl PersonalAgentEngine {
             PERSONAL_AGENT_CHANGED_EVENT,
             change_payload(bot, &change),
         );
-        self.touch_live(bot);
+        if bot >= 0 {
+            self.touch_live(bot);
+        }
     }
 
     /// The owner settled one of its matters from the page.
@@ -1328,7 +1412,11 @@ impl PersonalAgentEngine {
 
     async fn on_own_event(&self, env: &EventEnvelope) {
         match &env.payload {
-            AcpEvent::TurnComplete { stop_reason, .. } => {
+            AcpEvent::TurnComplete {
+                origin: TurnCompletionOrigin::Prompt,
+                stop_reason,
+                ..
+            } => {
                 let (ours, token) = {
                     let st = self.state.lock().await;
                     let fenced = st
@@ -1470,8 +1558,12 @@ impl PersonalAgentEngine {
                 self.record_question_request(&env.connection_id, question_id, questions)
                     .await;
             }
-            AcpEvent::QuestionResolved { question_id, .. } => {
-                self.settle_question_row(question_id, None).await;
+            AcpEvent::QuestionResolved {
+                question_id,
+                resolution,
+            } => {
+                self.settle_question_row(question_id, Settled::of(resolution.as_ref()))
+                    .await;
             }
             AcpEvent::PlanApprovalRequest {
                 approval_id,
@@ -1480,8 +1572,12 @@ impl PersonalAgentEngine {
             } => {
                 self.record_plan_request(approval_id, plan_markdown).await;
             }
-            AcpEvent::PlanApprovalResolved { approval_id, .. } => {
-                self.settle_question_row(approval_id, None).await;
+            AcpEvent::PlanApprovalResolved {
+                approval_id,
+                resolution,
+            } => {
+                self.settle_question_row(approval_id, Settled::of(resolution.as_ref()))
+                    .await;
             }
             AcpEvent::SessionConfigStale { stale: true, .. } => {
                 // The running process keeps its launch-time settings; a change
@@ -1753,37 +1849,37 @@ impl PersonalAgentEngine {
         self.emit(PersonalAgentChange::Status);
     }
 
-    /// Record the answer to a question or plan approval (`answer` from the
-    /// page), or — `None`, from the resolved event — that it is no longer
-    /// pending without codeg having seen the answer.
-    async fn settle_question_row(&self, ref_id: &str, answer: Option<serde_json::Value>) {
+    /// Record how a question or plan approval was settled — only while its
+    /// row is still pending, in one conditional write: the first settlement
+    /// stays, and a duplicate answer, a second window's, or a late event
+    /// never writes over it.
+    async fn settle_question_row(&self, ref_id: &str, how: Settled) {
         let Ok(Some(row)) = svc::row_by_ref(&self.db.conn, self.bot().await, TimelineKind::Question, ref_id).await
         else {
             return;
         };
-        let mut data = row
+        let pending = row
             .data
             .as_deref()
             .and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok())
-            .unwrap_or_else(|| serde_json::json!({}));
-        let pending = data.get("state").and_then(|v| v.as_str()) == Some("pending");
-        if let Some(map) = data.as_object_mut() {
-            match answer {
-                Some(a) => {
-                    let skipped = a.get("declined").and_then(|v| v.as_bool()).unwrap_or(false);
-                    map.insert(
-                        "state".into(),
-                        if skipped { "skipped" } else { "answered" }.into(),
-                    );
-                    map.insert("answer".into(), a);
-                }
-                None if pending => {
-                    map.insert("state".into(), "resolved".into());
-                }
-                None => return,
-            }
+            .is_some_and(|d| d.get("state").and_then(|v| v.as_str()) == Some("pending"));
+        if !pending {
+            return;
         }
-        let _ = svc::update_row_data(&self.db.conn, row.id, None, Some(data)).await;
+        let (state, answer) = match &how {
+            Settled::Answer(a) => {
+                let skipped = a.get("declined").and_then(|v| v.as_bool()).unwrap_or(false);
+                (if skipped { "skipped" } else { "answered" }, Some(a))
+            }
+            Settled::Withdrawn => ("withdrawn", None),
+            Settled::Unknown => ("resolved", None),
+        };
+        if !matches!(
+            svc::settle_row_if(&self.db.conn, row.id, "pending", state, answer).await,
+            Ok(true)
+        ) {
+            return;
+        }
         if let Ok(Some(updated)) = svc::get_row(&self.db.conn, row.id).await {
             self.sync_mirrors(&updated).await;
             self.emit_rows(vec![svc::to_row(updated)]);
@@ -1791,55 +1887,56 @@ impl PersonalAgentEngine {
         self.emit(PersonalAgentChange::Status);
     }
 
-    /// The owner answered the agent's question on the page: record it in full,
-    /// then hand it to the waiting tool call.
+    /// The owner answered the agent's question on the page. The manager
+    /// takes it first — the first answer there wins — and the row then
+    /// records the answer that took effect (this one, or the one before it),
+    /// never this one over an earlier one.
     pub async fn answer_question(
         &self,
         question_id: &str,
         answer: crate::acp::question::QuestionAnswer,
-    ) -> Result<(), String> {
+    ) -> Result<crate::acp::types::AnswerOutcome, String> {
         // Asked by another assistant, shown here too: answered there.
         if let Some(source) = self.mirror_source(TimelineKind::Question, question_id).await {
             return Box::pin(source.answer_question(question_id, answer)).await;
         }
         let conn_id = self.require_connection().await?;
-        let questions = match self.manager.get_state(&conn_id).await {
-            Some(state) => state
-                .read()
-                .await
-                .pending_question
-                .as_ref()
-                .filter(|q| q.question_id == question_id)
-                .map(|q| q.questions.clone()),
-            None => None,
-        };
-        if let Some(questions) = questions {
-            // A secret goes to the agent, not into the timeline.
-            let outcome = crate::acp::question::redacted_outcome(&questions, &answer);
-            let value = serde_json::to_value(&outcome).unwrap_or_default();
-            self.settle_question_row(question_id, Some(value)).await;
-        }
-        self.manager
-            .answer_question(&conn_id, question_id, answer)
-            .await
-            .map_err(|e| e.to_string())
+        // The manager records it redacted: a secret goes to the agent, not
+        // into the timeline.
+        let outcome = self
+            .manager
+            .answer_question_from(
+                &conn_id,
+                question_id,
+                answer,
+                crate::acp::types::AnswerOrigin::User,
+            )
+            .await;
+        self.settle_question_row(question_id, Settled::by(&outcome)).await;
+        Ok(outcome)
     }
 
+    /// As [`Self::answer_question`], for a plan approval.
     pub async fn answer_plan_approval(
         &self,
         approval_id: &str,
         answer: crate::acp::plan_approval::PlanApprovalAnswer,
-    ) -> Result<(), String> {
+    ) -> Result<crate::acp::types::AnswerOutcome, String> {
         if let Some(source) = self.mirror_source(TimelineKind::Question, approval_id).await {
             return Box::pin(source.answer_plan_approval(approval_id, answer)).await;
         }
         let conn_id = self.require_connection().await?;
-        let value = serde_json::to_value(&answer).unwrap_or_default();
-        self.settle_question_row(approval_id, Some(value)).await;
-        self.manager
-            .answer_plan_approval(&conn_id, approval_id, answer)
-            .await
-            .map_err(|e| e.to_string())
+        let outcome = self
+            .manager
+            .answer_plan_approval_from(
+                &conn_id,
+                approval_id,
+                answer,
+                crate::acp::types::AnswerOrigin::User,
+            )
+            .await;
+        self.settle_question_row(approval_id, Settled::by(&outcome)).await;
+        Ok(outcome)
     }
 
     pub async fn respond_permission(&self, request_id: &str, option_id: &str) -> Result<(), String> {
@@ -2719,6 +2816,10 @@ impl PersonalAgentEngine {
     ) -> Result<String, String> {
         let config = brain_of(row).ok_or("the personal agent's agent is not readable")?;
         let agent_type = AgentType::from_wire(&seg.agent_type).unwrap_or(config.agent_type);
+        // Its skill as this codeg writes it, before the first delivery after
+        // a restart (an update) tells it whether it changed — as the
+        // settings stand now, under the lock their changes take.
+        self.resync_skill().await;
         // The segment's own agent, with the brain's current options: a change
         // that applies within a session is meant to survive a reconnect.
         let (mode_id, values) = if agent_type == config.agent_type {
@@ -3216,33 +3317,70 @@ impl PersonalAgentEngine {
         batches.sort_unstable();
         batches.dedup();
         let mut dispatched = Vec::new();
+        // Every turn behind it gave way to the owner's message — none
+        // failed, and no message of the owner's is sent again: what it was
+        // handling is to be carried on.
+        let mut gave_way = resent_from.is_empty();
         for b in &batches {
             for d in svc::dispatches_of_batch(&self.db.conn, *b).await.unwrap_or_default() {
-                dispatched.push(format!("#{} \"{}\" ({:?}, {:?})", d.id, d.title, d.mode, d.state));
+                dispatched.push(format!("d{} \"{}\" ({:?}, {:?})", d.id, d.title, d.mode, d.state));
+            }
+            if gave_way && !self.gave_way(*b).await {
+                gave_way = false;
             }
         }
-        Some(cards::interrupted_note(&dispatched))
+        Some(cards::interrupted_note(&dispatched, gave_way))
     }
 
-    /// Whether any of `events` was put back by a turn that gave way to the
-    /// owner's message.
-    pub(super) async fn any_yielded(&self, events: &[crate::db::entities::personal_agent_event::Model]) -> bool {
-        let mut seen: Vec<i32> = Vec::new();
-        for b in events.iter().filter_map(|e| e.requeued_from) {
-            if seen.contains(&b) {
-                continue;
-            }
-            seen.push(b);
-            let why = svc::get_batch(&self.db.conn, b)
-                .await
-                .ok()
-                .flatten()
-                .and_then(|batch| svc::batch_why(&batch));
-            if why.as_deref() == Some("preempted") {
-                return true;
+    /// How many of `events` were put back by a turn that gave way to the
+    /// owner's message: none, some (the rest came in since, or were put
+    /// back by a turn that failed), or all. Counted as the delivery shows
+    /// them: updates under one `coalesce_key` are one line (the newest,
+    /// [`Self::event_lines`]), which that turn was handling when any of
+    /// them was put back by it.
+    pub(super) async fn yielded(
+        &self,
+        events: &[crate::db::entities::personal_agent_event::Model],
+    ) -> cards::Yielded {
+        let mut verdicts: Vec<(i32, bool)> = Vec::new();
+        // Each shown line, and whether that turn was handling it.
+        let mut lines: Vec<(Option<&str>, bool)> = Vec::new();
+        for e in events {
+            let gave_way = match e.requeued_from {
+                Some(b) => match verdicts.iter().find(|(seen, _)| *seen == b) {
+                    Some((_, v)) => *v,
+                    None => {
+                        let v = self.gave_way(b).await;
+                        verdicts.push((b, v));
+                        v
+                    }
+                },
+                None => false,
+            };
+            let key = e.coalesce_key.as_deref();
+            match lines.iter_mut().find(|(k, _)| key.is_some() && *k == key) {
+                Some((_, line)) => *line |= gave_way,
+                None => lines.push((key, gave_way)),
             }
         }
-        false
+        let any = lines.iter().any(|(_, v)| *v);
+        let all = !lines.is_empty() && lines.iter().all(|(_, v)| *v);
+        match (any, all) {
+            (false, _) => cards::Yielded::No,
+            (true, false) => cards::Yielded::Partly,
+            (true, true) => cards::Yielded::All,
+        }
+    }
+
+    /// Whether batch `b` ended by giving way to the owner's message.
+    async fn gave_way(&self, b: i32) -> bool {
+        svc::get_batch(&self.db.conn, b)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|batch| svc::batch_why(&batch))
+            .as_deref()
+            == Some("preempted")
     }
 
     /// The batches whose ledger a delivery re-delivering `direct` inherits:
@@ -3294,6 +3432,12 @@ impl PersonalAgentEngine {
         // A worker's facts about the owner: the primary's profile.
         let owner = self.owner_profile(row).await;
         let owner_digest = owner.as_deref().map(text_digest);
+        // codeg's skill for it as installed now: none when it has none.
+        let guide_text = workdir::skill_dir(&workdir, config.agent_type)
+            .filter(|_| settings.skill_enabled)
+            .map(|dir| workdir::read_text(&dir, workdir::SKILL_FILE))
+            .filter(|t| !t.trim().is_empty());
+        let guide_digest = guide_text.as_deref().map(text_digest);
 
         let mut cards_text: Vec<String> = Vec::new();
         let mut carried = Carried::default();
@@ -3348,6 +3492,26 @@ impl PersonalAgentEngine {
                 cards_text.push(cards::persona_update(&row.name, &soul, &rules));
                 carried.persona = true;
             }
+        }
+        // codeg's skill changed since the agent read it (codeg was updated):
+        // it is told what changed. A new session starts from it as it is; a
+        // compacted one keeps what it knew, so it is told too.
+        let guide_given = carried.handoff;
+        let guide_told = !guide_given
+            && guide_digest.is_some()
+            && seg_state.guide_digest != guide_digest;
+        if guide_told {
+            // What changed since the one it was given, when that is kept.
+            let changes = seg_state
+                .guide_digest
+                .as_deref()
+                .and_then(|given| {
+                    workdir::given_guide(&self.data_dir, row.id)
+                        .filter(|old| text_digest(old) == given)
+                })
+                .zip(guide_text.as_deref())
+                .and_then(|(old, new)| cards::guide_changes(&old, new));
+            cards_text.push(cards::guide_update(changes.as_deref()));
         }
         // The team changed since this session was last given it: the list
         // anew, whole. (A handoff and a state card carry it.)
@@ -3580,8 +3744,8 @@ impl PersonalAgentEngine {
         }
         // Events that gave way to the owner's message follow it: the message
         // is what cut in, the events are what it cut into.
-        let owner_first = !owners.is_empty() && self.any_yielded(&events).await;
-        let text = cards::delivery_text(&cards_text, events_text.as_deref(), &owner_lines, owner_first);
+        let yielded = self.yielded(&events).await;
+        let text = cards::delivery_text(&cards_text, events_text.as_deref(), &owner_lines, yielded);
         // An event alone, no message: the reply answers that event.
         let auto_quote = if owners.is_empty() && messages.is_empty() && event_lines.len() == 1 {
             event_lines[0].row_id
@@ -3612,6 +3776,31 @@ impl PersonalAgentEngine {
                     blocks.extend(more);
                 }
             }
+        }
+        // And those of the owner's words other assistants hand on — each
+        // once, within a budget: one turn too big to send would be tried
+        // again as big, and everything waiting with it.
+        let mut budget = super::handoff::budget_after(&blocks).await;
+        let mut left_out = 0;
+        for m in &messages {
+            if let Some((_, more)) = self.message_handoff(m).await {
+                left_out += super::handoff::read_along(&mut blocks, more, &mut budget).await;
+            }
+        }
+        // A result no check judges comes with what its work was asked, as
+        // of the version it was made on.
+        for e in &events {
+            if let Some(more) = self.unchecked_result_bundle(e).await {
+                left_out += super::handoff::read_along(&mut blocks, more, &mut budget).await;
+            }
+        }
+        if left_out > 0 {
+            blocks.push(PromptInputBlock::Text {
+                text: format!(
+                    "({left_out} attachment(s) of the inputs above are not here: too large to \
+                     take along this turn, or their files are gone.)"
+                ),
+            });
         }
 
         let reading = self
@@ -3874,6 +4063,13 @@ impl PersonalAgentEngine {
         let _ = svc::set_segment_persona_digest(&self.db.conn, session.segment.id, Some(digest)).await;
         if owner_given {
             self.update_segment_state(session.segment.id, |s| s.owner_digest = owner_digest.clone())
+                .await;
+        }
+        if guide_given || guide_told {
+            if let Some(text) = guide_text.as_deref() {
+                workdir::keep_given_guide(&self.data_dir, row.id, text);
+            }
+            self.update_segment_state(session.segment.id, |s| s.guide_digest = guide_digest.clone())
                 .await;
         }
         if prefs_handed {
@@ -4691,6 +4887,7 @@ impl PersonalAgentEngine {
             None,
             None,
             answers,
+            None,
         )
         .await
     }
@@ -4742,9 +4939,41 @@ impl PersonalAgentEngine {
         card_click: Option<serde_json::Value>,
         reply_data: Option<serde_json::Value>,
     ) -> Result<TimelineRow, String> {
-        self.queue_owner_message_answering(text, blocks, reply_to, origin, card_click, reply_data, None)
-            .await
-            .map_err(String::from)
+        self.queue_owner_message_answering(
+            text, blocks, reply_to, origin, card_click, reply_data, None, None,
+        )
+        .await
+        .map_err(String::from)
+    }
+
+    /// The owner's message handing reminder card `card_row` over to the
+    /// assistant: written in one transaction with the card's `data`, the
+    /// message's id on it, the card answered and its matter waiting on the
+    /// assistant (M0-4). A card answered meanwhile refuses it, as
+    /// [`keys::REMINDER_ANSWERED`](super::refusal::keys::REMINDER_ANSWERED);
+    /// its matter written since it was read, as
+    /// [`keys::CHANGED`](super::refusal::keys::CHANGED).
+    /// Returns the card as it was written.
+    pub(super) async fn queue_owner_hand_over(
+        &self,
+        text: String,
+        card_row: i32,
+        data: serde_json::Value,
+        guard: svc::CardGuard,
+    ) -> Result<TimelineRow, super::refusal::Refusal> {
+        let (_, card) = self
+            .queue_owner_message_writing(
+                text,
+                Vec::new(),
+                Some(card_row),
+                Origin::Written,
+                None,
+                Some(data),
+                None,
+                Some(guard),
+            )
+            .await?;
+        card.ok_or_else(|| "the card's row is missing".into())
     }
 
     /// [`Self::queue_owner_message`], answering the assistant's question
@@ -4762,9 +4991,36 @@ impl PersonalAgentEngine {
         card_click: Option<serde_json::Value>,
         reply_data: Option<serde_json::Value>,
         answers: Option<i32>,
+        guard: Option<svc::CardGuard>,
     ) -> Result<TimelineRow, super::refusal::Refusal> {
+        self.queue_owner_message_writing(
+            text, blocks, reply_to, origin, card_click, reply_data, answers, guard,
+        )
+        .await
+        .map(|(row, _)| row)
+    }
+
+    /// [`Self::queue_owner_message_answering`], with the card row
+    /// `reply_data` was written to as its transaction read it back (none
+    /// for a message from no card).
+    #[allow(clippy::too_many_arguments)]
+    async fn queue_owner_message_writing(
+        &self,
+        text: String,
+        blocks: Vec<PromptInputBlock>,
+        reply_to: Option<i32>,
+        origin: Origin,
+        card_click: Option<serde_json::Value>,
+        reply_data: Option<serde_json::Value>,
+        answers: Option<i32>,
+        guard: Option<svc::CardGuard>,
+    ) -> Result<(TimelineRow, Option<TimelineRow>), super::refusal::Refusal> {
+        let mut written_card: Option<TimelineRow> = None;
         if answers.is_some() && (card_click.is_some() || reply_data.is_some()) {
             return Err("an answer to a question is not a card's button".into());
+        }
+        if guard.is_some() && (reply_to.is_none() || reply_data.is_none()) {
+            return Err("a hand-over is written with its card".into());
         }
         let Some(me) = self.agent_row().await else {
             return Err("configure the personal agent first".into());
@@ -4871,13 +5127,46 @@ impl PersonalAgentEngine {
             }
             // From a card's button: the press is kept with the message.
             (Some(card), Some(reply_data)) => {
-                let (inserted, card) =
-                    svc::insert_row_writing(&self.db.conn, self.bot().await, row, card, reply_data)
-                        .await
-                        .map_err(|e| e.to_string())?;
+                let (inserted, card) = svc::insert_row_writing(
+                    &self.db.conn,
+                    self.bot().await,
+                    row,
+                    card,
+                    reply_data,
+                    guard.as_ref(),
+                )
+                .await
+                .map_err(|e| match e {
+                    crate::db::error::DbError::Conflict(why)
+                        if guard.is_some() && why == svc::HAND_CARD_ANSWERED =>
+                    {
+                        super::refusal::Refusal::new(
+                            super::refusal::keys::REMINDER_ANSWERED,
+                            "this reminder was answered already",
+                        )
+                    }
+                    crate::db::error::DbError::Conflict(why)
+                        if guard.is_some() && why == svc::HAND_MATTER_CHANGED =>
+                    {
+                        super::refusal::Refusal::new(
+                            super::refusal::keys::CHANGED,
+                            "the matter changed since it was shown: look at it again",
+                        )
+                    }
+                    crate::db::error::DbError::Conflict(why)
+                        if guard.is_some() && why == svc::CARD_MOVED =>
+                    {
+                        super::refusal::Refusal::new(
+                            super::refusal::keys::CHANGED,
+                            "it changed since it was shown: look at it again",
+                        )
+                    }
+                    e => e.to_string().into(),
+                })?;
                 let inserted = svc::to_row(inserted);
                 let mut rows = vec![inserted.clone()];
-                rows.extend(card.map(svc::to_row));
+                written_card = card.map(svc::to_row);
+                rows.extend(written_card.clone());
                 self.emit_rows(rows);
                 Some(inserted)
             }
@@ -4887,9 +5176,24 @@ impl PersonalAgentEngine {
             },
         };
         let Some(row) = written else {
+            // Handed again from its reminder meanwhile (6.5): that message
+            // has it.
+            if let Some(from) = resent_from {
+                if let Ok(Some(first)) = svc::get_row(&self.db.conn, from).await {
+                    if matter_svc::row_data(&first)
+                        .get("rehanded_as")
+                        .is_some_and(|v| !v.is_null())
+                    {
+                        return Err(
+                            "its reminder was handed over again since: that message stands for it"
+                                .into(),
+                        );
+                    }
+                }
+            }
             // Sent again already, by another send at once: that copy is the
             // one, and it went its way — not handed over a second time.
-            return Ok(self.copy_of(resent_from).await?);
+            return Ok((self.copy_of(resent_from).await?, None));
         };
         self.emit(PersonalAgentChange::Status);
         // The third request like it in a month: offered as a routine (6.7).
@@ -4898,7 +5202,7 @@ impl PersonalAgentEngine {
         }
         let row = self.give_way_to(row, &blocks).await;
         self.nudge();
-        Ok(row)
+        Ok((row, written_card))
     }
 
     /// Write the owner's message `row` answering question `item_id`: linked
@@ -5201,6 +5505,38 @@ impl PersonalAgentEngine {
             .map_err(|e| e.to_string())
     }
 
+    /// [`Self::cancel_turn`], only while the turn in flight is batch
+    /// `batch`'s — looked at and cancelled with the delivery lock held, so
+    /// no other turn begins between the two (the cancel only asks; it does
+    /// not wait for the turn's end, which takes that lock). `Ok(false)`:
+    /// that turn is not the one in flight.
+    pub(super) async fn cancel_turn_of(&self, batch: i32) -> Result<bool, String> {
+        let done = {
+            let _held = self.pump_lock.lock().await;
+            let conn = self
+                .state
+                .lock()
+                .await
+                .turn
+                .as_ref()
+                .filter(|t| t.batch_id == batch)
+                .map(|t| t.conn_id.clone());
+            match conn {
+                Some(conn) => self
+                    .manager
+                    .cancel(&self.db.conn, &conn)
+                    .await
+                    .map(|_| true)
+                    .map_err(|e| e.to_string()),
+                None => Ok(false),
+            }
+        };
+        // A delivery asked for while the lock was held here gave way to it:
+        // asked for again now.
+        self.nudge();
+        done
+    }
+
     /// The owner's compact button: between turns only, not counted toward the
     /// pause.
     pub async fn compact_now(self: &Arc<Self>) -> Result<(), String> {
@@ -5295,6 +5631,10 @@ impl PersonalAgentEngine {
         // Sent again already (a second click): that copy.
         if matter_svc::row_data(&row).get("resent_as").is_some_and(|v| !v.is_null()) {
             return self.copy_of(Some(row.id)).await;
+        }
+        // Handed again from its reminder (6.5): that message has it.
+        if matter_svc::row_data(&row).get("rehanded_as").is_some_and(|v| !v.is_null()) {
+            return Err("its reminder was handed over again since: that message stands for it".into());
         }
         let blocks = row
             .data
@@ -5473,7 +5813,11 @@ impl PersonalAgentEngine {
         let saved = match (self.fixed_bot, existing.as_ref()) {
             (Some(id), _) => svc::save_bot(&self.db.conn, id, write).await,
             (None, Some(row)) => svc::save_bot(&self.db.conn, row.id, write).await,
-            (None, None) => svc::save_primary(&self.db.conn, write).await,
+            // Not while a primary is being deleted (`PRIMARY_LIFE`).
+            (None, None) => {
+                let _life = super::bots::PRIMARY_LIFE.lock().await;
+                svc::save_primary(&self.db.conn, write).await
+            }
         }
         .map_err(|e| e.to_string())?;
         if renamed {
@@ -6406,15 +6750,15 @@ fn owner_notes(
             let summary = a["summary"].as_str().unwrap_or_default().replace('<', "‹");
             notes.push(if linked.contains(&(id, row_id)) {
                 format!(
-                    "<codeg-answer matter=\"{id}\" linked=\"yes\">Question #{id}: {summary} \
-                     When your turn ends normally and #{id} still waits on you with this answer, \
-                     codeg closes it; if you or the owner change #{id} before then, it stays as \
+                    "<codeg-answer matter=\"i{id}\" linked=\"yes\">Question i{id}: {summary} \
+                     When your turn ends normally and i{id} still waits on you with this answer, \
+                     codeg closes it; if you or the owner change i{id} before then, it stays as \
                      it is when your turn ends.</codeg-answer>"
                 )
             } else {
                 format!(
-                    "<codeg-answer matter=\"{id}\" linked=\"no\">Question #{id}: {summary} \
-                     It changed after the owner answered: codeg leaves #{id} as it is when your \
+                    "<codeg-answer matter=\"i{id}\" linked=\"no\">Question i{id}: {summary} \
+                     It changed after the owner answered: codeg leaves i{id} as it is when your \
                      turn ends.</codeg-answer>"
                 )
             });

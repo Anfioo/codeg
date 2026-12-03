@@ -6,6 +6,7 @@
  */
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -18,10 +19,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enMessages from "@/i18n/messages/en.json"
 import zhMessages from "@/i18n/messages/zh-CN.json"
 import type { TimelineRow } from "@/lib/types"
+import { usePersonalAgentActivity } from "@/stores/personal-agent-activity-store"
 import { usePersonalAgentUi } from "@/stores/personal-agent-ui-store"
 
 const api = vi.hoisted(() => ({
+  // What a card's local Markdown images are read with.
+  readWorkspaceFileBase64: vi.fn(),
+  readFileBase64: vi.fn(),
   personalAgentNoticeAct: vi.fn(),
+  personalAgentNoticeIgnore: vi.fn(),
+  personalAgentActivity: vi.fn(),
 }))
 vi.mock("@/lib/api", () => api)
 const platform = vi.hoisted(() => ({ openUrl: vi.fn() }))
@@ -128,6 +135,16 @@ function draw(r: TimelineRow, { readOnly = false, zh = false } = {}) {
 
 beforeEach(() => {
   api.personalAgentNoticeAct.mockReset().mockResolvedValue({})
+  api.personalAgentNoticeIgnore.mockReset().mockResolvedValue(undefined)
+  usePersonalAgentActivity.setState({
+    reads: {
+      "7": {
+        bot: 7,
+        at: 1,
+        view: { capabilities: ["card_ignore"], ignored_cards: [] } as never,
+      },
+    },
+  })
   platform.openUrl.mockReset().mockResolvedValue(undefined)
   usePersonalAgentUi.setState({
     settings: null,
@@ -148,7 +165,7 @@ describe("a forge card", () => {
     expect(screen.getByText("Comment on acme/app#7")).toBeInTheDocument()
     expect(screen.getByText("Fixed in abc.")).toBeInTheDocument()
     expect(screen.getByText("GitHub · codeg-bot")).toBeInTheDocument()
-    const open = screen.getByRole("button", { name: "Open" })
+    const open = screen.getByRole("button", { name: "View on GitHub" })
     // Alone on the card: a button that looks one, on its last band.
     expect(open.getAttribute("data-variant")).toBe("secondary")
     expect(open.closest("[data-pa-sheet-actions]")).not.toBeNull()
@@ -177,6 +194,67 @@ describe("a forge card", () => {
     await waitFor(() =>
       expect(api.personalAgentNoticeAct).toHaveBeenCalledWith(21, "dismiss", 7)
     )
+  })
+
+  it("lets an approval be ignored, at the end of its buttons, once", async () => {
+    const r = forge({ state: "open", why: "confirm" })
+    draw(r)
+    const ignore = screen.getByRole("button", { name: "Ignore" })
+    // Apart from the call on it: the last of the card's buttons.
+    expect(ignore.closest("[data-pa-sheet-actions]")?.lastElementChild).toBe(
+      ignore
+    )
+    fireEvent.click(ignore)
+    await waitFor(() =>
+      expect(api.personalAgentNoticeIgnore).toHaveBeenCalledWith(21, {
+        phase: "approve",
+      })
+    )
+    expect(api.personalAgentNoticeAct).not.toHaveBeenCalled()
+    cleanup()
+    // Ignored as it stands, as the activity says: still answerable,
+    // nothing to ignore again.
+    const read = (view: object) =>
+      usePersonalAgentActivity.setState({
+        reads: { "7": { bot: 7, at: 1, view: view as never } },
+      })
+    read({ capabilities: ["card_ignore"], ignored_cards: [r.id] })
+    draw(r)
+    // Its buttons folded away, under a line saying so that unfolds them.
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    const fold = screen.getByRole("button", { name: "Ignored" })
+    expect(fold.getAttribute("aria-expanded")).toBe("false")
+    fireEvent.click(fold)
+    expect(fold.getAttribute("aria-expanded")).toBe("true")
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Decline" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ignore" })).toBeNull()
+    // The line stays where it was, over them; folded again on a click.
+    const folded = fold.closest("[data-pa-forge-folded]")!
+    expect(folded.firstElementChild).toBe(fold)
+    fireEvent.click(fold)
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    // Back open and ignored again, the card never unmounted: folded anew.
+    fireEvent.click(fold)
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument()
+    act(() => read({ capabilities: ["card_ignore"], ignored_cards: [] }))
+    expect(screen.getByRole("button", { name: "Ignore" })).toBeInTheDocument()
+    act(() => read({ capabilities: ["card_ignore"], ignored_cards: [r.id] }))
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Ignored" })
+        .getAttribute("aria-expanded")
+    ).toBe("false")
+    cleanup()
+    // Once it moves on, nothing is folded.
+    draw(forge({ state: "unknown", error: "no answer" }))
+    expect(screen.queryByRole("button", { name: "Ignored" })).toBeNull()
+    cleanup()
+    // A codeg that cannot ignore a card: no button.
+    read({ capabilities: [], ignored_cards: undefined })
+    draw(r)
+    expect(screen.queryByRole("button", { name: "Ignore" })).toBeNull()
   })
 
   it("does not ask anything of a suggestion it only shows", () => {

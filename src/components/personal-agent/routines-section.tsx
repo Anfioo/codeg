@@ -103,7 +103,9 @@ export function RoutineRow({
   // Paused by codeg: why, in the caution's colour — and its pill so.
   const codegPaused =
     !r.enabled &&
-    (r.paused_reason === "failures" || r.paused_reason === "work_agent")
+    (r.paused_reason === "failures" ||
+      r.paused_reason === "work_agent" ||
+      r.paused_reason === "upgrade")
   const edit = () =>
     openEditor({ botId, routineId: r.id, draft: null, noticeId: null })
   const titleClass =
@@ -145,7 +147,9 @@ export function RoutineRow({
       <div
         role="listitem"
         className={cn(
-          "relative flex min-w-0 scroll-mt-12 flex-col gap-1 border-b border-border/50 px-4 py-3 transition-colors last:border-b-0",
+          // On the card's inset and spaced as the other rows of the
+          // activity's cards (a flat `PanelItem`).
+          "relative flex min-w-0 scroll-mt-12 flex-col gap-0.5 border-b border-border/50 px-3 py-2.5 transition-colors last:border-b-0",
           !readOnly && "has-[[data-pa-item-open]:hover]:bg-muted/40",
           !r.enabled && "opacity-70",
           flash && "bg-primary/10"
@@ -183,7 +187,7 @@ export function RoutineRow({
               </StatusPill>
             ) : null}
           </div>
-          <span className="relative z-10 -me-1.5 flex h-5 shrink-0 items-center">
+          <span className="relative z-10 -me-1 flex h-5 shrink-0 items-center">
             {readOnly ? null : (
               // What can be done with it — run it, pause or resume it,
               // edit, delete — in its menu; whether it is paused the pill
@@ -297,7 +301,9 @@ export function RoutineRow({
           >
             {r.paused_reason === "work_agent"
               ? t("card.pausedWorkAgent")
-              : t("card.pausedFailures")}
+              : r.paused_reason === "upgrade"
+                ? t("card.pausedUpgrade")
+                : t("card.pausedFailures")}
           </p>
         ) : null}
       </div>
