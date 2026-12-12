@@ -14,8 +14,8 @@ export type TransportEnvironment = "tauri" | "web"
 function isEmbeddedHost(): boolean {
   return (
     typeof window !== "undefined" &&
-    (window as unknown as { __CODEG_EMBEDDED__?: unknown }).__CODEG_EMBEDDED__ ===
-      true
+    (window as unknown as { __CODEG_EMBEDDED__?: unknown })
+      .__CODEG_EMBEDDED__ === true
   )
 }
 

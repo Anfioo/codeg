@@ -13,16 +13,8 @@ import { writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-const rootDir = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  ".."
-)
-const outputPath = path.join(
-  rootDir,
-  "src",
-  "lib",
-  "theme-preset-library.json"
-)
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const outputPath = path.join(rootDir, "src", "lib", "theme-preset-library.json")
 
 const REGISTRY_URL = "https://tweakcn.com/r/themes/registry.json"
 

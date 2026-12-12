@@ -131,8 +131,9 @@ export function scheduleAppearanceMirror(delayMs = MIRROR_DELAY_MS): void {
 export async function adoptOrMirrorAppearanceOnLaunch(): Promise<void> {
   if (!isLocalDesktop()) return
   try {
-    const stored =
-      await getTransport().call<AppearanceValues | null>("get_appearance_settings")
+    const stored = await getTransport().call<AppearanceValues | null>(
+      "get_appearance_settings"
+    )
     if (stored && Object.keys(stored).length > 0) {
       adoptSyncedAppearance(stored)
       return
