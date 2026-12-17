@@ -580,7 +580,8 @@ pub enum AcpEvent {
     /// user message; see `crate::acp::rewind`).
     RewindSupported { supported: bool },
     /// The usage-limits report this session's own login draws on (the
-    /// session's passive binding, `usage_limits::claude_binding`): the
+    /// session's passive binding, `usage_limits::claude_binding` /
+    /// `codex_binding`): the
     /// composer shows that report's limits rather than the agent's configured
     /// account's — they differ when an extension's `session.open.before`
     /// moved the agent to another login. Sent once, shortly after launch, and
@@ -744,7 +745,9 @@ pub enum AcpEvent {
         /// `data.reason: "thread_active_writer"` (2.1.0+; matched on the wire
         /// message before that), `"provider_mismatch"` for codex 0.166's
         /// refusal of a thread bound to another model provider (`message` is
-        /// then codex's own sentence), or `"session_unavailable"` /
+        /// then codex's own sentence), `"permissions_mismatch"` for
+        /// codex-acp 2.16's refusal of a thread whose stored permissions no
+        /// offered mode represents, or `"session_unavailable"` /
         /// `"session_archived"` matched on the wire message. See
         /// `classify_session_load_error`.
         code: String,

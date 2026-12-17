@@ -36,6 +36,7 @@ import {
   isModelConfigOption,
   MODEL_CONFIG_OPTION_ID,
   modelListGroups,
+  scopesModelList,
   type ModelOptionGroup,
 } from "@/lib/model-config-groups"
 import type {
@@ -57,6 +58,14 @@ const DEFAULT_SENTINEL = "__codeg_default__"
 /** One width for every control of an options card — the agent picker's too —
  *  so the controls form a single column down the card's trailing edge. */
 export const OPTION_CONTROL_CLASS = "w-40 shrink-0 bg-background sm:w-56"
+
+/** How an options card's lists open: dropped below their control, not laid
+ *  over it on the picked item. Radix's item-aligned placement runs again on
+ *  every render of the list — and the pages these cards sit on render again
+ *  while one is open (the personal assistant's page on each of its updates)
+ *  — scrolling a long model list back to the picked item under the wheel
+ *  (#1463). Placed below, a render leaves the list where it was scrolled. */
+const OPTION_LIST_PLACEMENT = { position: "popper", align: "end" } as const
 
 type SelectOption = SessionConfigOptionInfo & {
   kind: Extract<SessionConfigKindInfo, { type: "select" }>
@@ -108,11 +117,22 @@ export function findModelRow(rows: readonly OptionRow[]): OptionRow | null {
 }
 
 /**
+ * The rows the model row's own list hangs off: those {@link buildOptionRows}
+ * puts ahead of it (goose's `provider`, #1504). Empty without a model row.
+ */
+export function modelScopeRows(rows: readonly OptionRow[]): OptionRow[] {
+  const model = findModelRow(rows)
+  return model ? rows.slice(0, rows.indexOf(model)) : []
+}
+
+/**
  * The rows a snapshot is edited through, in display order: the model first,
  * then the rest in the agent's own order. The model decides what the other
  * rows offer, so it is the one picked first — and the rows that appear once
  * it is picked then land below it, instead of pushing it down under the
- * pointer.
+ * pointer. Only the rows the model's own list hangs off stay ahead of it, in
+ * the agent's order: those the agent lists before it, mode and thought level
+ * aside (`scopesModelList` — goose re-lists `model` per `provider`, #1504).
  *
  * The standalone mode row only appears when the agent advertises modes and NO
  * config options — the chat composer's rule (`message-input.tsx`): agents that
@@ -154,7 +174,15 @@ export function buildOptionRows(
     })
   }
   const model = findModelRow(rows)
-  return model ? [model, ...rows.filter((row) => row !== model)] : rows
+  if (!model) return rows
+  const scope = rows
+    .slice(0, rows.indexOf(model))
+    .filter((row) => row.kind !== "mode" && scopesModelList(row.option))
+  return [
+    ...scope,
+    model,
+    ...rows.filter((row) => row !== model && !scope.includes(row)),
+  ]
 }
 
 /** {@link buildOptionRows} for a component, localised for `agentType`. */
@@ -432,7 +460,7 @@ export function OverrideOptionRow({
         >
           <SelectValue>{withdrawn ? value : undefined}</SelectValue>
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent {...OPTION_LIST_PLACEMENT}>
           <SelectItem value={DEFAULT_SENTINEL}>
             <span className="text-muted-foreground">
               {t("defaultOptionLabel", { value: itemDefault })}
@@ -561,7 +589,7 @@ export function RequiredOptionRow({
             }
           />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent {...OPTION_LIST_PLACEMENT}>
           {row.kind === "mode"
             ? row.modes.map((mode) => (
                 <SelectItem
@@ -652,7 +680,7 @@ export function AgentSelect({
           ) : undefined}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent {...OPTION_LIST_PLACEMENT}>
         {agents.map((agent) => {
           const label = getAgentLabel(agent.agent_type)
           const problem = !agent.available

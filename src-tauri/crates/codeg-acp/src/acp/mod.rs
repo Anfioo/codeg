@@ -1,5 +1,6 @@
 pub use codeg_history::acp::agent_mentions;
 pub use codeg_history::acp::air_contract;
+pub use codeg_core::acp::agent_family;
 pub mod agent_process;
 pub mod agent_session;
 pub mod antigravity_gateway;
@@ -24,6 +25,7 @@ pub mod computer_tools;
 pub mod connection;
 pub mod cursor_acp_retry_compat;
 pub mod cursor_ext;
+pub mod cursor_workspace_trust;
 pub use codeg_core::acp::custom_registry;
 pub mod delegation;
 pub use codeg_core::acp::delegation_shape;
