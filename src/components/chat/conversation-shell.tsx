@@ -27,7 +27,7 @@ import type {
 import type { QueuedMessage } from "@/hooks/use-message-queue"
 import { ChatInput } from "@/components/chat/chat-input"
 import { ChatWidthHandles } from "@/components/chat/chat-width-handles"
-import { chatGutterStyle } from "@/lib/chat-content-width"
+import { CHAT_DOCK_PX, chatGutterStyle } from "@/lib/chat-content-width"
 import { cn } from "@/lib/utils"
 import type { ComposerInjectContent } from "@/components/chat/message-input"
 import { PermissionDialog } from "@/components/chat/permission-dialog"
@@ -70,8 +70,13 @@ interface ConversationShellProps {
   onCancel: () => void
   /** Pass-through: see `MessageInput.isAdmitting`. */
   admitting?: boolean
-  onRespondPermission: (requestId: string, optionId: string) => void
-  onAnswerQuestion: (answer: string) => void
+  /** A returned promise gives the card its in-flight state and inline
+   *  failure (see `PermissionDialog` / `QuestionDialog`). */
+  onRespondPermission: (
+    requestId: string,
+    optionId: string
+  ) => void | Promise<void>
+  onAnswerQuestion: (answer: string) => void | Promise<void>
   onAnswerAskQuestion: (
     questionId: string,
     answer: QuestionAnswer
@@ -240,7 +245,7 @@ export function ConversationShell({
     // The gutter keeps the chat column (transcript and composer alike) off
     // the window edge, so its width handles stay grabbable at any width.
     <div
-      className="relative flex h-full min-h-0 flex-col"
+      className="@container/chat-shell relative flex h-full min-h-0 flex-col"
       style={resizableWidth ? chatGutterStyle : undefined}
     >
       {topBanner}
@@ -284,7 +289,7 @@ export function ConversationShell({
           to the input width. */}
       <div>
         {pendingAskQuestion && pendingAskQuestion.questions.length > 0 && (
-          <div className="mx-auto w-full chat-content-w px-4">
+          <div className={cn("mx-auto w-full chat-content-w", CHAT_DOCK_PX)}>
             <AskQuestionCard
               question={pendingAskQuestion}
               onAnswer={onAnswerAskQuestion}
@@ -292,7 +297,7 @@ export function ConversationShell({
           </div>
         )}
         {pendingPlanApproval && (
-          <div className="mx-auto w-full chat-content-w px-4">
+          <div className={cn("mx-auto w-full chat-content-w", CHAT_DOCK_PX)}>
             {/* key on approval_id so the card always remounts (fresh in-flight /
                 feedback state) if the slot is ever reused for a new approval. */}
             <MarkdownImageProvider rootPath={defaultPath ?? null}>
@@ -306,13 +311,15 @@ export function ConversationShell({
         )}
 
         {composerBanner && (
-          <div className="mx-auto w-full chat-content-w px-4 pb-2">
+          <div
+            className={cn("mx-auto w-full chat-content-w pb-2", CHAT_DOCK_PX)}
+          >
             {composerBanner}
           </div>
         )}
 
         {!hideInput && feedbackList && (
-          <div className="mx-auto w-full chat-content-w px-4">
+          <div className={cn("mx-auto w-full chat-content-w", CHAT_DOCK_PX)}>
             {feedbackList}
           </div>
         )}

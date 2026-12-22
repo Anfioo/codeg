@@ -8,6 +8,10 @@
 // API call — and says how it ended. The server accepts them only for the
 // sign-in it is waiting for, once.
 //
+// Its "back" leads to where the sign-in started: Settings → System, or the
+// phone UI's settings tab (`lib/srn-account/return-to.ts`). It does not go
+// there by itself.
+//
 // A static page: no cookie, nothing that needs HTTPS, so a server reached
 // over plain HTTP on a local network address signs in the same way.
 
@@ -15,12 +19,17 @@ import { useEffect, useRef, useState } from "react"
 import { CircleAlert, CircleCheck, Loader2 } from "lucide-react"
 import { useTranslations } from "next-intl"
 
+import {
+  isSharedTokenCancel,
+  useSharedTokenConfirm,
+  type SharedTokenConfirm,
+} from "@/components/remote-access/shared-token-confirm"
 import { SrnRingIcon } from "@/components/srn-ring-icon"
 import { Button } from "@/components/ui/button"
 import { completeSrnInstanceLogin } from "@/lib/api"
 import { parseSrnCallbackFragment } from "@/lib/srn-account/callback-fragment"
-import { SRN_ACCOUNT_SETTINGS_PATH } from "@/lib/srn-account/instance"
 import { srnProblemOf, type SrnProblem } from "@/lib/srn-account/problems"
+import { takeSignInReturnPath } from "@/lib/srn-account/return-to"
 import { asSrnAccountState } from "@/lib/srn-account/source"
 import { useSrnProblemText } from "@/lib/srn-account/use-srn-problem-text"
 
@@ -29,15 +38,24 @@ type Outcome =
   | { kind: "signedIn"; name: string }
   | { kind: "declined" }
   | { kind: "invalid" }
+  /** This browser is signed in as a device, and the access token that
+   *  completing the sign-in takes was not given. */
+  | { kind: "needsToken" }
   | { kind: "failed"; problem: SrnProblem }
 
-/** Reads the fragment, clears it, and completes the sign-in it holds. */
-async function finish(hash: string): Promise<Outcome> {
+/** Reads the fragment, clears it, and completes the sign-in it holds —
+ *  confirmed with the access token when this browser is a device. */
+async function finish(
+  hash: string,
+  confirm: SharedTokenConfirm["run"]
+): Promise<Outcome> {
   const found = parseSrnCallbackFragment(hash)
   if (found.kind !== "code") return { kind: found.kind }
   try {
     const state = asSrnAccountState(
-      await completeSrnInstanceLogin(found.code, found.state)
+      await confirm((...o) =>
+        completeSrnInstanceLogin(found.code, found.state, ...o)
+      )
     )
     if (state.status !== "signedIn") {
       return {
@@ -48,6 +66,7 @@ async function finish(hash: string): Promise<Outcome> {
     const { account } = state
     return { kind: "signedIn", name: account.name.trim() || `${account.srn}` }
   } catch (error) {
+    if (isSharedTokenCancel(error)) return { kind: "needsToken" }
     return { kind: "failed", problem: srnProblemOf(error) }
   }
 }
@@ -57,6 +76,7 @@ export default function SrnCallbackPage() {
   const say = useSrnProblemText()
   const [outcome, setOutcome] = useState<Outcome>({ kind: "working" })
   const startedRef = useRef(false)
+  const { run: confirm, dialog: tokenDialog } = useSharedTokenConfirm()
 
   useEffect(() => {
     document.title = `${t("documentTitle")} - codeg`
@@ -75,8 +95,8 @@ export default function SrnCallbackPage() {
       "",
       `${window.location.pathname}${window.location.search}`
     )
-    void finish(hash).then(setOutcome)
-  }, [])
+    void finish(hash, confirm).then(setOutcome)
+  }, [confirm])
 
   const { icon, title, detail } = (() => {
     switch (outcome.kind) {
@@ -103,6 +123,12 @@ export default function SrnCallbackPage() {
           icon: <CircleAlert className="size-5 text-amber-600" />,
           title: t("invalid"),
           detail: null,
+        }
+      case "needsToken":
+        return {
+          icon: <CircleAlert className="size-5 text-amber-600" />,
+          title: t("failed"),
+          detail: t("needsAccessToken"),
         }
       case "failed":
         return {
@@ -131,12 +157,13 @@ export default function SrnCallbackPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => window.location.assign(SRN_ACCOUNT_SETTINGS_PATH)}
+            onClick={() => window.location.assign(takeSignInReturnPath())}
           >
             {t("backToSettings")}
           </Button>
         )}
       </section>
+      {tokenDialog}
     </main>
   )
 }

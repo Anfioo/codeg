@@ -1,7 +1,8 @@
 "use client"
 
 // The relay rows of "Connection methods": SpaceRing's hosted relay (sign in
-// right here, then a switch; expanded, its region and account), each
+// right here, then a switch; expanded, its region, its account and whether
+// the account's devices need confirming), each
 // self-hosted relay on a row of its own, and the row that adds one from the
 // link it prints — plus the "Advanced" section, resetting this computer's
 // remote access identity. Relay access as a whole is on while any of these
@@ -20,6 +21,11 @@ import {
 import { useLocale, useTranslations } from "next-intl"
 import { toast } from "sonner"
 
+import {
+  isSharedTokenCancel,
+  useSharedTokenConfirm,
+  type SharedTokenCall,
+} from "@/components/remote-access/shared-token-confirm"
 import { SrnRingIcon } from "@/components/srn-ring-icon"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -69,6 +75,7 @@ import {
   SRN_ACCOUNT_SETTINGS_HREF,
   useSettingsNavigate,
 } from "./settings-navigation"
+import { SrnAccountApprovalSubRow } from "./srn-account-approval"
 import { SrnRegionSubRow } from "./srn-region"
 import type { SrnSwitchController } from "./use-srn-switch"
 
@@ -296,7 +303,7 @@ function SrnRelayRowBody({
     expandable && open ? (
       <SubRows>
         <SrnRegionSubRow status={status} refresh={refresh} />
-        <SubRow label={t("account")} hint={accountText}>
+        <SubRow label={t("account")} hint={accountText} inline>
           <Button
             size="sm"
             variant="outline"
@@ -306,6 +313,7 @@ function SrnRelayRowBody({
             <ChevronRight className="size-3.5" aria-hidden="true" />
           </Button>
         </SubRow>
+        <SrnAccountApprovalSubRow />
       </SubRows>
     ) : null
 
@@ -347,14 +355,17 @@ export function OwnRelayRow({
   const [busy, setBusy] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [removing, setRemoving] = useState(false)
+  const tokenConfirm = useSharedTokenConfirm()
 
-  const run = async (call: () => Promise<unknown>) => {
+  const run = async (call: SharedTokenCall<unknown>) => {
     setBusy(true)
     try {
-      await call()
+      await tokenConfirm.run(call)
       return true
     } catch (e) {
-      toast.error(relayCommandErrorMessage(e, lt))
+      if (!isSharedTokenCancel(e)) {
+        toast.error(relayCommandErrorMessage(e, lt))
+      }
       return false
     } finally {
       setBusy(false)
@@ -424,7 +435,9 @@ export function OwnRelayRow({
               checked={link.enabled}
               disabled={busy}
               onCheckedChange={(enabled) =>
-                void run(() => updateOwnRelay({ id: link.id, enabled }))
+                void run((...o) =>
+                  updateOwnRelay({ id: link.id, enabled }, ...o)
+                )
               }
               aria-label={t("switchLabel", { name: link.name })}
             />
@@ -436,7 +449,9 @@ export function OwnRelayRow({
           title={td("rename.relayTitle")}
           initialName={link.name}
           onOpenChange={setRenaming}
-          onSave={(name) => run(() => updateOwnRelay({ id: link.id, name }))}
+          onSave={(name) =>
+            run((...o) => updateOwnRelay({ id: link.id, name }, ...o))
+          }
         />
       ) : null}
       <ConfirmDialog
@@ -447,13 +462,88 @@ export function OwnRelayRow({
         confirmLabel={td("removeRelay.confirm")}
         onConfirm={() => void run(() => removeOwnRelay(link.id))}
       />
+      {tokenConfirm.dialog}
     </>
   )
 }
 
-/** The row "Add self-hosted relay" opens at the end of the list: paste the
- *  link the relay printed, and it is checked before it is saved. */
+/** The last row of the list: "Add self-hosted relay" with an Add button,
+ *  which opens it in place to paste the link the relay printed; the link is
+ *  checked before it is saved. */
 export function AddOwnRelayRow({
+  count,
+  max,
+  disabled,
+  refresh,
+}: {
+  /** Self-hosted relays added so far. */
+  count: number
+  max: number
+  disabled: boolean
+  refresh: () => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  if (open && !disabled) {
+    return (
+      <AddOwnRelayForm
+        max={max}
+        onDone={() => setOpen(false)}
+        refresh={refresh}
+      />
+    )
+  }
+  return (
+    <AddOwnRelayIdle
+      count={count}
+      max={max}
+      disabled={disabled}
+      onOpen={() => setOpen(true)}
+    />
+  )
+}
+
+const ADD_ROW_ICON = (
+  <IconBox className="border border-dashed border-muted-foreground/50 bg-transparent">
+    <Plus className="size-[18px]" aria-hidden="true" />
+  </IconBox>
+)
+
+function AddOwnRelayIdle({
+  count,
+  max,
+  disabled,
+  onOpen,
+}: {
+  count: number
+  max: number
+  disabled: boolean
+  onOpen: () => void
+}) {
+  const t = useTranslations("RemoteAccessSettings")
+  return (
+    <ItemRow
+      icon={ADD_ROW_ICON}
+      title={t("relay.own.addTitle")}
+      line={<span>{t("methods.addOwnHint", { count, max })}</span>}
+      controls={
+        <>
+          <Slot />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            aria-label={t("relay.own.addTitle")}
+            onClick={onOpen}
+          >
+            {t("relay.own.add")}
+          </Button>
+        </>
+      }
+    />
+  )
+}
+
+function AddOwnRelayForm({
   max,
   onDone,
   refresh,
@@ -467,6 +557,7 @@ export function AddOwnRelayRow({
   const [link, setLink] = useState("")
   const [checking, setChecking] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const tokenConfirm = useSharedTokenConfirm()
 
   const submit = async () => {
     const trimmed = link.trim()
@@ -474,11 +565,14 @@ export function AddOwnRelayRow({
     setChecking(true)
     setProblem(null)
     try {
-      const added = await addOwnRelay({ link: trimmed })
+      const added = await tokenConfirm.run((...o) =>
+        addOwnRelay({ link: trimmed }, ...o)
+      )
       toast.success(t("added", { name: added.name }))
       void refresh()
       onDone()
     } catch (e) {
+      if (isSharedTokenCancel(e)) return
       const code = ownRelayProblemOf(e)
       setProblem(
         code
@@ -491,72 +585,78 @@ export function AddOwnRelayRow({
   }
 
   return (
-    <ItemRow
-      icon={
-        <IconBox className="border border-dashed border-muted-foreground/50 bg-transparent">
-          <Plus className="size-[18px]" aria-hidden="true" />
-        </IconBox>
-      }
-      title={t("addTitle")}
-      line={
-        <span>
-          {t("linkHint")}{" "}
-          <button
-            type="button"
-            className="underline underline-offset-2 hover:text-foreground"
-            onClick={() => void openUrl(RELAY_HOSTING_DOCS_URL)}
+    <>
+      <ItemRow
+        icon={ADD_ROW_ICON}
+        title={t("addTitle")}
+        line={
+          <span>
+            {t("linkHint")}{" "}
+            <button
+              type="button"
+              className="underline underline-offset-2 hover:text-foreground"
+              onClick={() => void openUrl(RELAY_HOSTING_DOCS_URL)}
+            >
+              {t("deployLink")}
+            </button>
+          </span>
+        }
+        controls={<Slot />}
+        detail={
+          <form
+            className="mt-2.5 flex flex-col gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void submit()
+            }}
           >
-            {t("deployLink")}
-          </button>
-        </span>
-      }
-      controls={<Slot />}
-      detail={
-        <form
-          className="mt-2.5 flex flex-col gap-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void submit()
-          }}
-        >
-          <div className="flex items-center gap-2">
-            <Input
-              aria-label={t("pasteLabel")}
-              value={link}
-              onChange={(e) => {
-                setLink(e.target.value)
-                setProblem(null)
-              }}
-              placeholder={t("placeholder")}
-              spellCheck={false}
-              autoComplete="off"
-              autoFocus
-              className="h-[30px] min-w-0 flex-1 font-mono text-xs"
-            />
-            <Button type="submit" size="sm" disabled={!link.trim() || checking}>
-              {checking ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-              ) : null}
-              {t("check")}
-            </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={onDone}>
-              {t("cancel")}
-            </Button>
-          </div>
-          {checking ? (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <StatusDot tone="busy" />
-              {t("checking")}
-            </p>
-          ) : null}
-          {problem ? (
-            <p role="alert" className="text-xs leading-5 text-destructive">
-              {problem}
-            </p>
-          ) : null}
-        </form>
-      }
-    />
+            <div className="flex items-center gap-2">
+              <Input
+                aria-label={t("pasteLabel")}
+                value={link}
+                onChange={(e) => {
+                  setLink(e.target.value)
+                  setProblem(null)
+                }}
+                placeholder={t("placeholder")}
+                spellCheck={false}
+                autoComplete="off"
+                autoFocus
+                className="h-[30px] min-w-0 flex-1 font-mono text-xs"
+              />
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!link.trim() || checking}
+              >
+                {checking ? (
+                  <Loader2
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                {t("check")}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={onDone}>
+                {t("cancel")}
+              </Button>
+            </div>
+            {checking ? (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <StatusDot tone="busy" />
+                {t("checking")}
+              </p>
+            ) : null}
+            {problem ? (
+              <p role="alert" className="text-xs leading-5 text-destructive">
+                {problem}
+              </p>
+            ) : null}
+          </form>
+        }
+      />
+      {tokenConfirm.dialog}
+    </>
   )
 }
 
@@ -566,14 +666,17 @@ export function IdentitySection({ refresh }: { refresh: () => Promise<void> }) {
   const lt = useLooseT()
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const tokenConfirm = useSharedTokenConfirm()
 
   const reset = async () => {
     setBusy(true)
     try {
-      await resetRelayIdentity()
+      await tokenConfirm.run((...o) => resetRelayIdentity(...o))
       toast.success(t("resetDone"))
     } catch (e) {
-      toast.error(relayCommandErrorMessage(e, lt))
+      if (!isSharedTokenCancel(e)) {
+        toast.error(relayCommandErrorMessage(e, lt))
+      }
     } finally {
       setBusy(false)
       void refresh()
@@ -613,6 +716,7 @@ export function IdentitySection({ refresh }: { refresh: () => Promise<void> }) {
         confirmLabel={t("resetConfirm")}
         onConfirm={() => void reset()}
       />
+      {tokenConfirm.dialog}
     </Section>
   )
 }

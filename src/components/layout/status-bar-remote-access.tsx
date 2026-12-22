@@ -34,7 +34,6 @@ import {
   QrCode,
   Server,
   Settings2,
-  Smartphone,
   TriangleAlert,
   Wifi,
 } from "lucide-react"
@@ -58,6 +57,11 @@ import {
 } from "@/components/ui/popover"
 import { Switch } from "@/components/ui/switch"
 import { ConnectDeviceDialog } from "@/components/remote-access/connect-device-dialog"
+import { DeviceKindIcon } from "@/components/remote-access/device-kind-icon"
+import {
+  isSharedTokenCancel,
+  useSharedTokenConfirm,
+} from "@/components/remote-access/shared-token-confirm"
 import { openRemoteAccessSettings } from "@/components/remote-access/helpers"
 import {
   isLoopbackAddress,
@@ -73,10 +77,10 @@ import {
   regionName,
 } from "@/components/settings/remote-access/region-text"
 import {
-  deviceKind,
   linkStateText,
   linkTone,
   relayCommandErrorMessage,
+  srnEnableErrorMessage,
   type StatusTone,
   type Translate,
 } from "@/components/settings/remote-access/relay-text"
@@ -215,7 +219,7 @@ function Dot({ tone }: { tone: StatusTone }) {
 /** The 32px icon box every popover row and the header share (16px glyph),
  *  with an optional status dot on its corner. */
 const ICON_BOX =
-  "relative grid size-8 shrink-0 place-items-center rounded-[9px] [&>svg:not([class*='size-'])]:size-4"
+  "relative grid size-8 shrink-0 place-items-center rounded-[calc(var(--radius)*0.9)] [&>svg:not([class*='size-'])]:size-4"
 
 /** The padding of every block of the popover: header, sections, footer. */
 const BLOCK = "px-3.5 py-3"
@@ -312,7 +316,7 @@ function CopyAddress({ address }: { address: string }) {
 function DeviceIcon({ userAgent }: { userAgent: string }) {
   return (
     <IconBox dot>
-      {deviceKind(userAgent) === "phone" ? <Smartphone /> : <Laptop />}
+      <DeviceKindIcon userAgent={userAgent} />
     </IconBox>
   )
 }
@@ -347,9 +351,12 @@ function DevicesInUse({
 
   const rows: ReactNode[] = []
   let count = 0
+  /** Device groups already listed: a phone connected both ways is one. */
+  const listedGroups = new Set<string>()
   if (relay?.enabled) {
     for (const device of relayDevices ?? []) {
       if (!device.online) continue
+      if (device.group) listedGroups.add(device.group)
       const via = relayName(device.viaRelayId)
       count += 1
       rows.push(
@@ -371,6 +378,7 @@ function DevicesInUse({
   if (directOnline) {
     const online = (directDevices ?? []).filter((d) => d.online)
     for (const device of online) {
+      if (device.group && listedGroups.has(device.group)) continue
       count += 1
       rows.push(
         <Row
@@ -437,13 +445,15 @@ export function StatusBarRemoteAccess() {
   // account, ends when the sign-in is declined or lapses, and (for "turn on
   // with SpaceRing") switches SpaceRing on once the account is signed in.
   const srnSwitchCtl = useSrnSwitch(relay, refreshRelay)
+  // A browser signed in as a device confirms these with the access token.
+  const tokenConfirm = useSharedTokenConfirm()
   // Choosing the first region is Settings' dialog.
   const wantsRegion = srnSwitchCtl.choosingRegion
   const { setChoosingRegion } = srnSwitchCtl
   useEffect(() => {
     if (!wantsRegion) return
     setChoosingRegion(false)
-    openRemoteAccessSettings()
+    openRemoteAccessSettings({ chooseRegion: true })
   }, [wantsRegion, setChoosingRegion])
   const [failure, setFailure] = useState<StartFailure | null>(null)
   /** Direct access was left on, but its port is taken by something else. */
@@ -504,6 +514,12 @@ export function StatusBarRemoteAccess() {
   const openSettings = () => {
     setOpen(false)
     openRemoteAccessSettings()
+  }
+  /** Settings, with SpaceRing's region dialog open (which then turns
+   *  SpaceRing on). */
+  const chooseRegion = () => {
+    setOpen(false)
+    openRemoteAccessSettings({ chooseRegion: true })
   }
 
   const handleOpenChange = (next: boolean) => {
@@ -580,15 +596,17 @@ export function StatusBarRemoteAccess() {
   const toggleSrn = async (enabled: boolean) => {
     // The first time on, a region is chosen first: Settings asks for it.
     if (enabled && relay?.srnRegion.selectedState === "unset") {
-      openSettings()
+      chooseRegion()
       return
     }
     setSrnBusy(true)
     try {
-      await setRelaySrnEnabled(enabled)
+      await tokenConfirm.run((...o) => setRelaySrnEnabled(enabled, ...o))
     } catch (e) {
       // The status read here may predate the region being forgotten.
-      if (enabled && isRegionUnsetError(e)) openSettings()
+      if (isSharedTokenCancel(e)) return
+      if (enabled && isRegionUnsetError(e)) chooseRegion()
+      else if (enabled) toast.error(srnEnableErrorMessage(e, st))
       else toast.error(relayCommandErrorMessage(e, st))
     } finally {
       setSrnBusy(false)
@@ -599,8 +617,11 @@ export function StatusBarRemoteAccess() {
   const toggleOwn = async (link: RelayLinkStatus, enabled: boolean) => {
     setOwnBusy(link.id)
     try {
-      await updateOwnRelay({ id: link.id, enabled })
+      await tokenConfirm.run((...o) =>
+        updateOwnRelay({ id: link.id, enabled }, ...o)
+      )
     } catch (e) {
+      if (isSharedTokenCancel(e)) return
       toast.error(relayCommandErrorMessage(e, st))
     } finally {
       setOwnBusy(null)
@@ -833,7 +854,7 @@ export function StatusBarRemoteAccess() {
           <>
             <span className="truncate">{t("srnRelay")}</span>
             {isOff ? (
-              <span className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-muted px-2 text-[11px] font-medium text-muted-foreground">
+              <span className="inline-flex h-[18px] shrink-0 items-center rounded-4xl bg-muted px-2 text-[11px] font-medium text-muted-foreground">
                 {t("recommended")}
               </span>
             ) : null}
@@ -1034,7 +1055,7 @@ export function StatusBarRemoteAccess() {
             <div className="px-3.5 pb-3">
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-[10px] bg-amber-500/10 px-2.5 py-2 text-xs leading-[18px] text-amber-700 dark:text-amber-400"
+                className="flex items-start gap-2 rounded-lg bg-amber-500/10 px-2.5 py-2 text-xs leading-[18px] text-amber-700 dark:text-amber-400"
               >
                 <TriangleAlert
                   className="mt-0.5 size-3.5 shrink-0"
@@ -1130,6 +1151,8 @@ export function StatusBarRemoteAccess() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {tokenConfirm.dialog}
+      {srnSwitchCtl.tokenDialog}
     </>
   )
 }

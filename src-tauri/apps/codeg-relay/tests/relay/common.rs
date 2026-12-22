@@ -80,6 +80,25 @@ pub async fn connect_with_headers(
     ws
 }
 
+/// A WebSocket the relay refuses before the upgrade: the HTTP status.
+pub async fn connect_refused(
+    relay: &LocalRelay,
+    path: &str,
+    headers: &[(&'static str, &str)],
+) -> u16 {
+    let mut request = relay.ws_url(path).into_client_request().expect("request");
+    for (name, value) in headers {
+        request
+            .headers_mut()
+            .insert(*name, HeaderValue::from_str(value).expect("header value"));
+    }
+    match connect_async(request).await {
+        Err(tokio_tungstenite::tungstenite::Error::Http(response)) => response.status().as_u16(),
+        Err(other) => panic!("expected an HTTP refusal, got {other:?}"),
+        Ok(_) => panic!("expected an HTTP refusal of {path}, got an upgrade"),
+    }
+}
+
 pub async fn send<T: Serialize>(ws: &mut Ws, value: &T) {
     let text = serde_json::to_string(value).expect("json");
     ws.send(Message::text(text)).await.expect("send");
@@ -193,13 +212,37 @@ pub async fn start_login_cont(
     cred: Credential,
     cont: Option<String>,
 ) -> Ws {
+    let login = LoginFrames {
+        cred,
+        cont,
+        caps: Vec::new(),
+    };
+    start_login_with(relay, identity, signer, sign_origin, login).await
+}
+
+/// What a Host puts in its `hello` and `auth` besides the proof.
+pub struct LoginFrames {
+    pub cred: Credential,
+    pub cont: Option<String>,
+    pub caps: Vec<String>,
+}
+
+/// [`start_login`] with every field of `hello` and `auth`.
+pub async fn start_login_with(
+    relay: &LocalRelay,
+    identity: &HostIdentity,
+    signer: &HostIdentity,
+    sign_origin: &str,
+    login: LoginFrames,
+) -> Ws {
+    let LoginFrames { cred, cont, caps } = login;
     let mut ws = connect(relay, "/v1/host").await;
     send(
         &mut ws,
         &HostToRelay::Hello {
             v: 1,
             host_pk: b64u_encode(identity.ed25519_pk()),
-            caps: vec![],
+            caps,
         },
     )
     .await;
@@ -319,8 +362,22 @@ pub async fn login_unsynced(
     cred: Credential,
     cont: Option<String>,
 ) -> Host {
+    let login = LoginFrames {
+        cred,
+        cont,
+        caps: Vec::new(),
+    };
+    login_frames_unsynced(relay, identity, login).await
+}
+
+/// [`login_unsynced`] with every field of `hello` and `auth`.
+pub async fn login_frames_unsynced(
+    relay: &LocalRelay,
+    identity: HostIdentity,
+    login: LoginFrames,
+) -> Host {
     let origin = relay.origin().to_owned();
-    let mut ws = start_login_cont(relay, &identity, &identity, &origin, cred, cont).await;
+    let mut ws = start_login_with(relay, &identity, &identity, &origin, login).await;
     let ready = recv_relay(&mut ws).await;
     let host_id = identity.host_id();
     match &ready {
@@ -370,6 +427,17 @@ pub async fn device_pair(relay: &LocalRelay, host_id: &str, secret: &PairingSecr
     ws
 }
 
+/// A Device's account pairing hello with a SpaceRing pairing ticket.
+pub async fn device_account(relay: &LocalRelay, host_id: &str, ticket: &str) -> Ws {
+    let mut ws = connect(relay, &format!("/v1/connect/{host_id}")).await;
+    send(
+        &mut ws,
+        &serde_json::json!({"t": "account", "v": 1, "ticket": ticket}),
+    )
+    .await;
+    ws
+}
+
 pub async fn device_resume(relay: &LocalRelay, host_id: &str, tag: &str, token: &[u8]) -> Ws {
     let mut ws = connect(relay, &format!("/v1/connect/{host_id}")).await;
     send(
@@ -408,32 +476,23 @@ pub async fn splice_pairing(relay: &LocalRelay, host: &mut Host) -> (Ws, Ws, Str
     (device, data, open.conn_id)
 }
 
-/// Waits until the relay counts `n` Hosts online.
-pub async fn wait_hosts_online(relay: &LocalRelay, n: usize) {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .build()
-        .expect("client");
-    let want = format!("codeg_relay_hosts_online {n}\n");
+/// Waits until the relay's metrics contain `line` (a whole line).
+pub async fn wait_metric(relay: &LocalRelay, line: &str) {
+    let want = format!("{line}\n");
     let deadline = tokio::time::Instant::now() + STEP;
     loop {
-        let text = client
-            .get(relay.http_url("/metrics"))
-            .send()
-            .await
-            .expect("metrics")
-            .text()
-            .await
-            .expect("body");
+        let text = relay.relay().render_metrics();
         if text.contains(&want) {
             return;
         }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "never {n} hosts online: {text}"
-        );
+        assert!(tokio::time::Instant::now() < deadline, "never {line}: {text}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// Waits until the relay counts `n` Hosts online.
+pub async fn wait_hosts_online(relay: &LocalRelay, n: usize) {
+    wait_metric(relay, &format!("codeg_relay_hosts_online {n}")).await;
 }
 
 /// Closes a client socket cleanly.

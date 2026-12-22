@@ -10,11 +10,19 @@
 // step aside for the events the push carries.
 
 import { useEffect } from "react"
+import { useLocale } from "next-intl"
 
 import { onTransportReady } from "@/lib/platform"
 
-import { connectRelayShell, isRelayEmbedded } from "./embedded"
-import { openConversationFromShell } from "./open-conversation"
+import {
+  connectRelayShell,
+  isRelayEmbedded,
+  SHELL_FEATURE_LOCALE,
+} from "./embedded"
+import {
+  openConversationFromShell,
+  resumeCarriedConversation,
+} from "./open-conversation"
 import { refreshRelayPushStatus } from "./push-api"
 
 export function useRelayShellBridge(): void {
@@ -23,6 +31,8 @@ export function useRelayShellBridge(): void {
     let cancelled = false
     let stop: (() => void) | undefined
 
+    // A tap the phone's home page took just before loading the phone UI.
+    resumeCarriedConversation()
     void refreshRelayPushStatus()
     // Read again whenever the link to the Host is back: a start-up read that
     // failed leaves the status unknown, and it may have changed meanwhile.
@@ -49,8 +59,32 @@ export function useRelayShellBridge(): void {
   }, [])
 }
 
+/**
+ * Tells the Shell the language the app is shown in, at start and whenever it
+ * changes, so the Shell's own screens (reconnecting, errors, its next start)
+ * match Codeg rather than the browser.
+ */
+export function useRelayShellLocale(locale: string): void {
+  useEffect(() => {
+    if (!isRelayEmbedded()) return
+    let cancelled = false
+    connectRelayShell()
+      .then((link) => {
+        if (cancelled || !link.supports(SHELL_FEATURE_LOCALE)) return
+        link.post({ type: "locale", locale })
+      })
+      .catch(() => {
+        // Said by useRelayShellBridge.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [locale])
+}
+
 /** {@link useRelayShellBridge} as a component, for the root layout. */
 export function RelayShellBridge(): null {
   useRelayShellBridge()
+  useRelayShellLocale(useLocale())
   return null
 }

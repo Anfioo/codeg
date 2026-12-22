@@ -40,7 +40,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 
-use self::state::{CloseInfo, Consumed, Fail, HttpIn, Pick, State, StreamKind};
+use self::state::{CloseInfo, Consumed, Fail, HttpIn, Pick, SharedBudget, State, StreamKind};
 
 /// Payload of one `DATA` frame the Host sends (60 KiB, like the Shell's
 /// upload slices; well under `MAX_FRAME_PAYLOAD`).
@@ -94,6 +94,8 @@ struct TunnelConfig {
     rekey_after: Duration,
     max_ws_message: usize,
     max_reassembly: usize,
+    /// What every tunnel's reassembly is also taken from.
+    shared_reassembly: Arc<SharedBudget>,
     max_streams: usize,
 }
 
@@ -110,6 +112,7 @@ impl Default for TunnelConfig {
             rekey_after: Duration::from_secs(REKEY_AFTER_SECS),
             max_ws_message: MAX_WS_MESSAGE,
             max_reassembly: MAX_TUNNEL_REASSEMBLY,
+            shared_reassembly: SharedBudget::process(),
             max_streams: MAX_STREAMS,
         }
     }
@@ -138,6 +141,8 @@ struct Inner {
     app: OnceLock<ReadyApp>,
     /// The last `presence{visible}` the Device sent after ready.
     visible: AtomicBool,
+    /// The Device sent a frame that decrypted (see [`Tunnel::proven`]).
+    proven: watch::Sender<bool>,
     closed_tx: watch::Sender<Option<TunnelClosed>>,
 }
 
@@ -217,6 +222,25 @@ impl Tunnel {
         self.inner.visible.load(Ordering::SeqCst)
     }
 
+    /// Whether the Device has sent a frame that decrypted under this
+    /// session's keys. Only a Device that holds its static key and took part
+    /// in this handshake can: a replayed msg1 gets a msg2 its sender cannot
+    /// read, so it never gets this far.
+    pub fn proven(&self) -> bool {
+        *self.inner.proven.borrow()
+    }
+
+    /// Resolves `true` once the tunnel is [`Tunnel::proven`], `false` if it
+    /// ended before.
+    pub async fn wait_proven(&self) -> bool {
+        let mut proven = self.inner.proven.subscribe();
+        let mut closed = self.inner.closed_tx.subscribe();
+        tokio::select! {
+            result = proven.wait_for(|proven| *proven) => result.is_ok(),
+            _ = closed.wait_for(Option::is_some) => self.proven(),
+        }
+    }
+
     /// Closes the tunnel with `code`. When `reason` is one of the Host's
     /// `bye` reasons (`revoked`, `update_host`, `update_shell`), CTRL
     /// `bye{reason}` goes out first, after any CTRL already queued (so
@@ -292,6 +316,7 @@ where
             consumed_tx,
             config.max_ws_message,
             config.max_reassembly,
+            config.shared_reassembly.clone(),
             config.max_streams,
         )),
         opts,
@@ -302,6 +327,7 @@ where
         ctrl_tx: Mutex::new(Some(ctrl_tx)),
         app: OnceLock::new(),
         visible: AtomicBool::new(false),
+        proven: watch::channel(false).0,
         closed_tx,
     });
     tracing::debug!(
@@ -617,6 +643,8 @@ async fn read_loop<R>(inner: Arc<Inner>, mut stream: R)
 where
     R: Stream<Item = Result<Message, WsError>> + Unpin,
 {
+    // Whether `Inner::proven` was set already, so it is written once.
+    let mut proven = false;
     loop {
         let next = tokio::select! {
             _ = inner.cancel.cancelled() => return,
@@ -656,7 +684,13 @@ where
                     frame
                 };
                 let result = match frame {
-                    Ok(frame) => inner.on_frame(frame),
+                    Ok(frame) => {
+                        if !proven {
+                            proven = true;
+                            inner.proven.send_replace(true);
+                        }
+                        inner.on_frame(frame)
+                    }
                     Err(_) => Err(Fail::protocol("undecryptable or malformed frame")),
                 };
                 if let Err(fail) = result {
@@ -695,6 +729,9 @@ async fn write_loop<W>(
         bytes: 0,
         since: Instant::now(),
     };
+    // Sealed messages the socket never took because the tunnel started
+    // closing first; they go out ahead of the last words.
+    let mut held: Vec<Vec<u8>> = Vec::new();
     'run: loop {
         while let Ok(report) = consumed.try_recv() {
             lock(&inner.state).on_consumed(report);
@@ -740,9 +777,33 @@ async fn write_loop<W>(
                         break;
                     }
                 };
-                for message in messages {
-                    if !send_or_cancel(&inner, &mut sink, message).await {
-                        break 'run;
+                let mut messages = messages.into_iter();
+                while let Some(message) = messages.next() {
+                    let sent =
+                        send_or_cancel(&inner.cancel, config.write_timeout, &mut sink, message)
+                            .await;
+                    match sent {
+                        Sent::Yes => {}
+                        Sent::Closing(unsent) => {
+                            held.extend(unsent);
+                            held.extend(messages);
+                            break 'run;
+                        }
+                        Sent::Failed(err) => {
+                            tracing::debug!(
+                                "[RELAY] tunnel {}: send failed: {err}",
+                                inner.opts.conn_id
+                            );
+                            inner.remote_closed(ABNORMAL, String::new());
+                            break 'run;
+                        }
+                        Sent::TimedOut => {
+                            inner.fail(Fail {
+                                code: close::TIMEOUT,
+                                reason: "send timed out",
+                            });
+                            break 'run;
+                        }
                     }
                 }
             }
@@ -764,43 +825,65 @@ async fn write_loop<W>(
             }
         }
     }
-    close_socket(&inner, &mut sink, &mut clock).await;
+    close_socket(&inner, &mut sink, &mut clock, held).await;
+}
+
+/// How [`send_or_cancel`] ended.
+#[derive(Debug, PartialEq)]
+enum Sent {
+    Yes,
+    /// The tunnel started closing first. Carries the message when the
+    /// socket never took it: it is sealed already, so it still has to go out
+    /// before anything sealed after it (the `bye` it may be) or the Device
+    /// cannot read the rest.
+    Closing(Option<Vec<u8>>),
+    /// The socket failed.
+    Failed(String),
+    /// The socket did not take it all by the write timeout.
+    TimedOut,
 }
 
 /// Sends one encrypted message (one padded frame, at most 64 KiB) unless
 /// the tunnel starts closing first or the socket has not taken it all by
-/// the write timeout; `false` ends the writer.
-async fn send_or_cancel<W>(inner: &Inner, sink: &mut W, message: Vec<u8>) -> bool
+/// `write_timeout`.
+async fn send_or_cancel<W>(
+    cancel: &CancellationToken,
+    write_timeout: Duration,
+    sink: &mut W,
+    message: Vec<u8>,
+) -> Sent
 where
-    W: Sink<Message, Error = WsError> + Unpin,
+    W: Sink<Message> + Unpin,
+    W::Error: std::fmt::Display,
 {
-    let send = tokio::time::timeout(
-        inner.config.write_timeout,
-        sink.send(Message::Binary(message.into())),
-    );
-    tokio::select! {
-        _ = inner.cancel.cancelled() => false,
-        result = send => match result {
-            Ok(Ok(())) => true,
-            Ok(Err(err)) => {
-                tracing::debug!("[RELAY] tunnel {}: send failed: {err}", inner.opts.conn_id);
-                inner.remote_closed(ABNORMAL, String::new());
-                false
-            }
-            Err(_) => {
-                inner.fail(Fail {
-                    code: close::TIMEOUT,
-                    reason: "send timed out",
-                });
-                false
-            }
+    let deadline = tokio::time::sleep(write_timeout);
+    tokio::pin!(deadline);
+    // Until the socket takes the message it is still ours, and closing keeps
+    // it; once taken, the next send or the close flushes it.
+    let ready = tokio::select! {
+        _ = cancel.cancelled() => return Sent::Closing(Some(message)),
+        _ = &mut deadline => return Sent::TimedOut,
+        ready = std::future::poll_fn(|cx| sink.poll_ready_unpin(cx)) => ready,
+    };
+    let taken = ready.and_then(|()| sink.start_send_unpin(Message::Binary(message.into())));
+    let result = match taken {
+        Ok(()) => tokio::select! {
+            _ = cancel.cancelled() => return Sent::Closing(None),
+            _ = &mut deadline => return Sent::TimedOut,
+            flushed = sink.flush() => flushed,
         },
+        Err(err) => Err(err),
+    };
+    match result {
+        Ok(()) => Sent::Yes,
+        Err(err) => Sent::Failed(err.to_string()),
     }
 }
 
-/// The last words: any CTRL still queued (`bye`, `auth.fail`, …) unless the
-/// other side already left, then the close frame.
-async fn close_socket<W>(inner: &Inner, sink: &mut W, clock: &mut RekeyClock)
+/// The last words: what the writer had sealed but not sent, any CTRL still
+/// queued (`bye`, `auth.fail`, …) unless the other side already left, then
+/// the close frame.
+async fn close_socket<W>(inner: &Inner, sink: &mut W, clock: &mut RekeyClock, held: Vec<Vec<u8>>)
 where
     W: Sink<Message, Error = WsError> + Unpin,
 {
@@ -818,7 +901,13 @@ where
         };
         (info, ctrl)
     };
+    let held = if info.remote { Vec::new() } else { held };
     let flush = async {
+        for message in held {
+            if sink.send(Message::Binary(message.into())).await.is_err() {
+                return;
+            }
+        }
         for frame in ctrl {
             let Ok(plaintext) = encode_frame(&frame) else {
                 continue;

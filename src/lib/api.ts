@@ -12,12 +12,14 @@ import {
   getCodegToken,
   unauthorizedSource,
 } from "./transport/web-auth"
+import type { CallOptions } from "./transport/types"
 import { notifyWebUnauthorized } from "./transport/web-connection-store"
 import { isRelayEmbedded } from "./relay/embedded"
 import { shellUpload, type ShellUploadRequest } from "./relay/shell-upload"
 import { openAppPath, opensAppPagesInPlace } from "./relay/open-app-path"
 import { randomUUID } from "./utils"
 import { getCurrentEffectiveAppLocale } from "./i18n"
+import { openInMobileSettings } from "./mobile-settings-opener"
 import {
   DEFAULT_FORGE_COMMENT_PAGE_SIZE,
   DEFAULT_FORGE_FILES_PAGE_SIZE,
@@ -38,6 +40,7 @@ import type { FolderThemeColor } from "./theme-presets"
 import type { FollowUpIntent } from "./task-follow-up"
 import type {
   SrnAccountState,
+  SrnAccountSummary,
   SrnCheckTrigger,
   SrnSignOutResult,
 } from "./srn-account/types"
@@ -208,6 +211,7 @@ import type {
   WorktreeResolution,
   GitWorktreeRemoval,
   DbConversationSummary,
+  InboxSummary,
   MoveConversationsResult,
   ImportResult,
   ImportSelectedResult,
@@ -4716,6 +4720,9 @@ export async function openSettingsWindow(
       remoteConnectionId: getActiveRemoteConnectionId(),
     })
   }
+  // The phone UI has no Settings window: its Settings tab opens the page.
+  const agentType = options?.agentType ?? null
+  if (openInMobileSettings({ section: section ?? null, agentType })) return
   // Web mode: open in new window
   return openAppWindow(`settings-${section ?? "general"}`, () =>
     getTransport().call<{ path: string }>("open_settings_window", {
@@ -4977,6 +4984,24 @@ export async function updateConversationPinned(
   return getTransport().call("update_conversation_pinned", {
     conversationId,
     pinned,
+  })
+}
+
+/** The phone UI's inbox, as `inbox://changed` publishes it. */
+export async function getInboxSummary(): Promise<InboxSummary> {
+  return getTransport().call("get_inbox_summary")
+}
+
+/** The user saw the turn that ended at `seenTurnEndedAt` (the summary's
+ *  `turn_ended_at` as shown): move the read watermark up to it. A late or
+ *  repeated report is a no-op; a move is broadcast as a `read` change. */
+export async function markConversationRead(
+  conversationId: number,
+  seenTurnEndedAt: number
+): Promise<void> {
+  return getTransport().call("mark_conversation_read", {
+    conversationId,
+    seenTurnEndedAt,
   })
 }
 
@@ -6809,9 +6834,10 @@ export async function getCliAccessStatus(): Promise<CliAccessStatus> {
 
 /** Turn command-line access on or off; applied at once. */
 export async function setCliAccessEnabled(
-  enabled: boolean
+  enabled: boolean,
+  options?: CallOptions
 ): Promise<CliAccessStatus> {
-  return getTransport().call("cli_access_set_enabled", { enabled })
+  return getTransport().call("cli_access_set_enabled", { enabled }, options)
 }
 
 /** Desktop only: whether this app's `codeg-cli` is on the user's PATH. Asked
@@ -7088,20 +7114,37 @@ export async function checkSrnInstanceOnline(
   return getTransport().call("srn_check_online", { trigger })
 }
 
-/** Ends the sign-in waiting for the browser, if any. */
-export async function cancelSrnInstanceSignIn(): Promise<SrnAccountState> {
-  return getTransport().call("srn_cancel_sign_in")
+/** Who is signed in, and where this page may manage the account
+ *  (`manage`) — the one account route a relay lets through. No
+ *  authorization page, no scopes, no problem: the phone UI's account card
+ *  reads it. */
+export async function srnAccountSummary(): Promise<SrnAccountSummary> {
+  return getTransport().call("srn_account_summary")
+}
+
+/** Ends the sign-in waiting for the browser, if any. `options`: a typed
+ *  access token confirming it (a device token is refused). */
+export async function cancelSrnInstanceSignIn(
+  options?: CallOptions
+): Promise<SrnAccountState> {
+  return getTransport().call("srn_cancel_sign_in", undefined, options)
 }
 
 /** Signs out. `expectedSrn`: the account shown — nothing happens if another
- *  one is signed in by then. */
+ *  one is signed in by then. `options`: a typed access token confirming it
+ *  (a device token is refused). */
 export async function signOutSrnInstance(
-  expectedSrn?: number
+  expectedSrn?: number,
+  options?: CallOptions
 ): Promise<SrnSignOutResult> {
-  return getTransport().call("srn_sign_out", {
-    expectedSrn,
-    locale: getCurrentEffectiveAppLocale(),
-  })
+  return getTransport().call(
+    "srn_sign_out",
+    {
+      expectedSrn,
+      locale: getCurrentEffectiveAppLocale(),
+    },
+    options
+  )
 }
 
 /** Desktop: starts a sign-in in the system browser (loopback return). */
@@ -7124,21 +7167,24 @@ export interface SrnInstanceLogin {
 /** codeg-server: starts a sign-in that returns to `<origin>/srn-callback/`.
  *  `origin` is this page's `window.location.origin`. */
 export async function beginSrnInstanceLogin(
-  origin: string
+  origin: string,
+  options?: CallOptions
 ): Promise<SrnInstanceLogin> {
-  return getTransport().call("srn_instance_begin_login", {
-    origin,
-    locale: getCurrentEffectiveAppLocale(),
-  })
+  return getTransport().call(
+    "srn_instance_begin_login",
+    { origin, locale: getCurrentEffectiveAppLocale() },
+    options
+  )
 }
 
 /** codeg-server: hands over the code and state SpaceRing sent the browser
  *  back with (`/srn-callback/`'s fragment). */
 export async function completeSrnInstanceLogin(
   code: string,
-  state: string
+  state: string,
+  options?: CallOptions
 ): Promise<SrnAccountState> {
-  return getTransport().call("srn_instance_complete", { code, state })
+  return getTransport().call("srn_instance_complete", { code, state }, options)
 }
 
 // ─── Delegation settings ───────────────────────────────────────────────

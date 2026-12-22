@@ -182,10 +182,13 @@
       "terminalLigaturesHint": "終端機連字僅對內建程式字型生效。",
       "preview": "預覽"
     },
-    "welcomePanel": {
-      "sectionTitle": "模式選擇區域",
-      "sectionDescription": "新會話頁面輸入框上方顯示的「程式開發 / 日常辦公」快捷卡片區域。",
-      "showQuickActions": "在新會話頁面顯示"
+    "islandGap": {
+      "sectionTitle": "島嶼間距",
+      "sectionDescription": "工作區裡對話、檔案、終端機等面板之間的間距。",
+      "options": {
+        "compact": "緊湊",
+        "roomy": "寬鬆"
+      }
     },
     "chatAnimations": {
       "sectionTitle": "聊天區域動畫",
@@ -2353,6 +2356,7 @@
       "statusRunningBadge": "執行中",
       "runningCountBadge": "{count} 個會話進行中",
       "statusCancelledBadge": "已取消",
+      "unread": "未讀",
       "awaitingCountBadge": "{count, plural, other {# 個會話在等你}}",
       "statusAwaiting": {
         "permission": "待你授權",
@@ -2863,6 +2867,14 @@
       "processExited": "程序已結束",
       "processExitedWithCode": "程序已結束（代碼 {code}）",
       "unavailable": "終端工作階段無法使用。它可能已結束，或後端已重新啟動。",
+      "clipboard": {
+        "copy": "複製",
+        "paste": "貼上",
+        "copyTitle": "複製終端機輸出",
+        "pasteTitle": "貼到終端機",
+        "copyHint": "選取所需文字，或點選「複製」以複製此處顯示的所有文字。也可以長按開啟系統複製選單。",
+        "pasteHint": "長按輸入欄位，從剪貼簿貼上文字。"
+      },
       "keybar": {
         "label": "終端虛擬鍵",
         "show": "顯示虛擬鍵",
@@ -3720,12 +3732,11 @@
       "chatInput": {
         "connecting": "連線中...",
         "agentResponding": "{agent} 正在回應...",
-        "sendMessage": "鍵入 / 呼叫命令或技能 · @ 提及檔案、智能體等"
+        "sendMessage": "鍵入 / 呼叫命令或技能 · @ 提及檔案、智能體等",
+        "askAnything": "有問題，儘管問"
       },
       "messageInput": {
         "askAnything": "鍵入 / 呼叫命令或技能 · @ 提及檔案、智能體等",
-        "promptSuggestion": "{suggestion}（按 Tab 填入）",
-        "usePromptSuggestion": "填入推薦回覆",
         "removeAttachmentAria": "移除 {name}",
         "attachFiles": "附加檔案",
         "addActions": "新增",
@@ -3795,7 +3806,8 @@
         "mentionGroupCommit": "提交",
         "mentionGroupSkill": "技能",
         "mentionGroupAssistant": "助手",
-        "mentionManageAssistants": "管理助手…"
+        "mentionManageAssistants": "管理助手…",
+        "promptSuggestionHint": "空白鍵填入"
       },
       "messageQueue": {
         "addToQueue": "加入佇列",
@@ -3852,23 +3864,14 @@
         },
         "quickActions": {
           "excel": "Excel 活頁簿",
-          "excelDesc": "資料表、公式與圖表",
           "word": "Word 文件",
-          "wordDesc": "報告、信函與備忘錄",
           "ppt": "簡報",
-          "pptDesc": "專業設計的投影片",
           "pitchDeck": "募資簡報",
-          "pitchDeckDesc": "含關鍵指標的募資簡報",
           "morph": "Morph 動畫",
-          "morphDesc": "電影級投影片轉場",
           "morph3d": "3D Morph",
-          "morph3dDesc": "3D 模型與鏡頭運動",
           "academic": "學術論文",
-          "academicDesc": "含引用與結構的研究論文",
           "financial": "財務模型",
-          "financialDesc": "報表、DCF 與預測",
           "dashboard": "資料儀表板",
-          "dashboardDesc": "從資料產生 KPI 與分析",
           "prompts": {
             "excel": "建立一個 Excel 活頁簿，需求如下：\n\n[在此描述你的資料、表格、公式與圖表]",
             "word": "建立一個 Word 文件，需求如下：\n\n[在此描述文件內容、結構與排版]",
@@ -3878,54 +3881,14 @@
             "morph3d": "建立一個帶 GLB 模型與鏡頭運動的 3D Morph 簡報：\n\n[在此描述主題與 3D 視覺構想]",
             "academic": "用 Word 撰寫一篇學術論文，需求如下：\n\n[在此描述研究主題、方法與主要發現]",
             "financial": "用 Excel 建立一個財務模型，需求如下：\n\n[在此描述財務報表、預測與分析]",
-            "dashboard": "用 Excel 建立一個資料儀表板，需求如下：\n\n[在此描述資料來源、KPI 與圖表]",
-            "scientific-brainstorming": "幫我進行科研腦力激盪：探索跨學科連結、挑戰假設、發掘有潛力的研究缺口。我正在探索的方向：",
-            "hypothesis-generation": "幫我把這些觀察轉化為可檢驗的假設：提出明確預測、合理機制，並設計驗證實驗。我的觀察：",
-            "experimental-design": "在蒐集資料前幫我設計嚴謹的實驗：設計方案、隨機化、對照，以及如何避免干擾。我想研究的問題：",
-            "statistical-power": "幫我確定所需樣本數：為我的設計做檢定力分析（效應量、顯著水準、檢定力）。具體資訊：",
-            "statistical-analysis": "幫我正確分析這份資料：選擇合適的檢定、檢查假設、報告效應量並撰寫結論。我的資料與問題：",
-            "exploratory-data-analysis": "對我的資料檔案做探索性分析：概述其結構、品質與值得注意的模式，並建議後續步驟。檔案是：",
-            "scientific-visualization": "幫我製作出版級圖表：清晰佈局、真實誤差棒、色盲友善配色，以及期刊格式。我想展示的內容：",
-            "scientific-critical-thinking": "幫我批判性評估這項研究或主張：評估證據品質、辨識偏誤與干擾，並權衡結論。內容如下：",
-            "paper-lookup": "幫我在學術資料庫中查找相關論文與開放取用全文，並提供可重用的引用。我要找的是："
-          },
-          "paper-lookup": "論文檢索",
-          "paper-lookupDesc": "檢索 18 個學術 API（PubMed、arXiv、OpenAlex、Crossref…）查找論文、引用與開放取用全文。",
-          "scientific-critical-thinking": "批判性思維",
-          "scientific-critical-thinkingDesc": "評估科學主張與證據品質：辨識偏誤與干擾，運用 GRADE 與偏誤風險框架。",
-          "scientific-visualization": "科學視覺化",
-          "scientific-visualizationDesc": "真實、無障礙的出版級圖表：多面板佈局、不確定性呈現、配色與對比度審查及期刊匯出規劃。",
-          "exploratory-data-analysis": "探索性資料分析",
-          "exploratory-data-analysisDesc": "對受支援的科學資料檔案做本機、有邊界的探索：結構概覽、缺失與離群稽核，並輸出 EDA 報告。",
-          "statistical-analysis": "統計分析",
-          "statistical-analysisDesc": "引導式統計分析：檢定選擇、假設檢查、效應量與 APA 格式報告。",
-          "statistical-power": "統計檢定力",
-          "statistical-powerDesc": "樣本數與統計檢定力分析：所需樣本數、最小可檢測效應與檢定力曲線。",
-          "experimental-design": "實驗設計",
-          "experimental-designDesc": "在蒐集資料前設計嚴謹研究：隨機化、區集、對照與析因/DOE 佈局。",
-          "hypothesis-generation": "假設生成",
-          "hypothesis-generationDesc": "將觀察轉化為可檢驗的假設，提出預測、機制並設計驗證實驗。",
-          "scientific-brainstorming": "科學腦力激盪",
-          "scientific-brainstormingDesc": "開放式科研構思：探索跨學科連結、挑戰假設、發掘研究缺口。",
-          "tabs": {
-            "office": "日常辦公",
-            "coding": "程式開發",
-            "research": "科學研究"
-          },
-          "coding": {
-            "brainstormingDesc": "動手前先梳理意圖與需求",
-            "debuggingDesc": "先定位根因再提出修復",
-            "writingSkillsDesc": "建立、編輯並驗證可重用技能"
+            "dashboard": "用 Excel 建立一個資料儀表板，需求如下：\n\n[在此描述資料來源、KPI 與圖表]"
           },
           "notEnabled": {
             "title": "「{skill}」技能尚未對 {agent} 啟用",
             "description": "前往駕馭工程 › 技能包 啟用後即可在此使用。",
             "action": "前往啟用",
-            "hint": "技能未啟用",
             "showPlugin": "檢視外掛"
-          },
-          "scrollPrev": "顯示上一組技能",
-          "scrollNext": "顯示下一組技能"
+          }
         }
       },
       "agentSelector": {
@@ -3977,12 +3940,14 @@
         "changeScopeUser": "儲存至使用者設定",
         "changeScopeProject": "儲存至專案設定",
         "changeScopeProjectLocal": "儲存至本機專案設定",
-        "changeScopePersistent": "永久儲存"
+        "changeScopePersistent": "永久儲存",
+        "respondFailed": "沒有回應成功，請重試。"
       },
       "questionDialog": {
         "title": "代理正在提問",
         "placeholder": "輸入你的回答...",
-        "send": "傳送"
+        "send": "傳送",
+        "sendFailed": "回答沒有送出，已保留在這裡，請重試。"
       },
       "messageBranch": {
         "previousBranchAria": "上一個分支",
@@ -4244,6 +4209,7 @@
           "reply": "回覆",
           "steps": "{count} 步",
           "commands": "{count} 條指令",
+          "tasks": "{count} 個任務",
           "edits": "{count} 次編輯",
           "agents": "{count} 個子智慧體",
           "mcp": "{count} 次 MCP 呼叫",
@@ -4266,6 +4232,8 @@
           "exploring": "正在查看",
           "ranCommands": "執行了 {count} 條指令",
           "runningCommands": "正在執行 {count} 條指令",
+          "waitingTasks": "正在等待 {count} 個任務執行結果",
+          "waitedTasks": "等待了 {count} 個任務執行結果",
           "edited": "編輯",
           "editing": "正在編輯",
           "created": "新增",
@@ -4604,6 +4572,10 @@
       "proposedPlan": {
         "title": "計劃提案",
         "planning": "規劃中…"
+      },
+      "blockingCard": {
+        "expand": "展開",
+        "collapse": "收合"
       }
     },
     "diffPreview": {
@@ -4645,9 +4617,7 @@
       "push": "推送",
       "merge": "合併",
       "toasts": {
-        "folderChanged": "已切換到 {name}",
         "openFolderFailed": "開啟資料夾失敗",
-        "switchedToChatMode": "已切換到聊天模式",
         "openStashFailed": "開啟貯藏視窗失敗",
         "openMergeFailed": "開啟合併視窗失敗"
       }
@@ -4758,7 +4728,7 @@
     "listSeparator": "、",
     "manageOnComputer": {
       "title": "請在電腦上管理",
-      "embedded": "你正在經中繼存取這台電腦。開關存取方式、配對或移除裝置，請在電腦上的 Codeg 裡操作。",
+      "embedded": "你正在經中繼存取這個 Codeg。開關存取方式、配對或移除裝置，請不經中繼、直接開啟 Codeg 操作：在執行它的電腦上，或透過直接存取。",
       "elsewhere": "這個視窗連線的是另一台主機。它的遠端存取請在那台主機上管理。"
     },
     "dialogs": {
@@ -4767,11 +4737,13 @@
         "deviceTitle": "重新命名裝置",
         "relayTitle": "重新命名中繼",
         "label": "名稱",
-        "save": "儲存"
+        "save": "儲存",
+        "description": "名稱只在這台電腦上使用。"
       },
       "removeDevice": {
         "title": "移除「{name}」？",
         "description": "移除後它會立即中斷，之後需要重新掃碼配對才能再存取。",
+        "descriptionBoth": "它會立即中斷直連和中繼兩種連線，需要重新新增才能再次存取。",
         "confirm": "移除"
       },
       "removeRelay": {
@@ -4814,7 +4786,8 @@
         "key_rejected": "存取金鑰被拒絕，請重新貼上中繼連結",
         "not_a_relay": "不是 codeg-relay，或版本不相容",
         "unreachable": "連不上中繼，正在重試…",
-        "other": "連線出錯，正在重試…"
+        "other": "連線出錯，正在重試…",
+        "identity_unavailable": "無法讀取這台電腦的中繼身分（鑰匙圈是否已鎖定？），正在重試…"
       },
       "own": {
         "problems": {
@@ -4841,6 +4814,7 @@
         "added": "已新增 {name}",
         "badge": "自架",
         "menu": "{name} 的更多操作",
+        "add": "新增",
         "addTitle": "新增自架中繼",
         "linkHint": "貼上中繼首次啟動時印出的連結。"
       },
@@ -4864,7 +4838,9 @@
         "limits": "最多 {hosts} 台電腦，每台最多 {devices} 個裝置",
         "account": "帳號",
         "manageAccount": "在系統設定中管理",
-        "details": "SpaceRing 中繼設定"
+        "details": "SpaceRing 中繼設定",
+        "accountAutoApprove": "登入同一 SpaceRing 帳號的裝置不需確認",
+        "accountAutoApproveHint": "這些裝置連線時不再於此詢問。一旦你的 SpaceRing 帳號遭他人盜用，對方即可完全控制這台電腦。"
       },
       "region": {
         "label": "地區",
@@ -4891,6 +4867,35 @@
         "confirm": "開啟",
         "hint": "選離你和你的裝置較近的地區；更換後已配對的裝置自動跟隨",
         "refreshHint": "重新測量這台電腦到各地區的延遲"
+      },
+      "commandError": {
+        "srn_signed_out": "請先登入 SpaceRing。",
+        "srn_needs_scope": "需要重新授權 SpaceRing 才能使用中繼。",
+        "srn_host_removed": "這台電腦已在 SpaceRing 主控台被移除。",
+        "srn_host_limit": "SpaceRing 帳號的電腦數量已達上限。",
+        "srn_host_taken": "這台電腦已登記在另一個 SpaceRing 帳號下。",
+        "key_rejected": "存取金鑰被拒絕，請重新貼上中繼連結。",
+        "not_a_relay": "不是 codeg-relay，或版本不相容。",
+        "unreachable": "連不上中繼，請檢查網路後重試。",
+        "other": "中繼暫時無法完成這項操作，請重試。",
+        "srn_region_unknown": "這個 SpaceRing 地區已不再提供，請選擇其他地區。",
+        "srn_region_retired": "這個 SpaceRing 地區即將下線，不能再選，請選擇其他地區。",
+        "relay_unavailable": "中繼功能還在啟動，請稍後再試。",
+        "shared_token_required": "這個瀏覽器是以已加入的裝置身分登入的，不能變更誰可以連線。這需要存取權杖本身，或在執行 Codeg 的電腦上操作。",
+        "not_found": "它已經不在了，可能剛在別處被移除。",
+        "identity_unavailable": "無法讀取這台電腦的中繼身分（鑰匙圈是否已鎖定？）。解鎖後重試。"
+      },
+      "enableError": {
+        "srn_signed_out": "未能開啟 SpaceRing 中繼：請先登入 SpaceRing。",
+        "srn_needs_scope": "未能開啟 SpaceRing 中繼：需要重新授權 SpaceRing 才能使用中繼。",
+        "srn_host_removed": "未能開啟 SpaceRing 中繼：這台電腦已在 SpaceRing 主控台被移除。",
+        "srn_host_limit": "未能開啟 SpaceRing 中繼：帳號的電腦數量已達上限。",
+        "srn_host_taken": "未能開啟 SpaceRing 中繼：這台電腦已登記在另一個 SpaceRing 帳號下。",
+        "key_rejected": "未能開啟 SpaceRing 中繼：中繼拒絕了這台電腦的金鑰。",
+        "not_a_relay": "未能開啟 SpaceRing 中繼：中繼版本不相容。",
+        "unreachable": "未能開啟 SpaceRing 中繼：連不上 SpaceRing，請檢查網路後重試。",
+        "other": "未能開啟 SpaceRing 中繼，請稍後重試。",
+        "identity_unavailable": "未能開啟 SpaceRing 中繼：無法讀取這台電腦的中繼身分（鑰匙圈是否已鎖定？）。"
       }
     },
     "advanced": {
@@ -4976,7 +4981,9 @@
       "viaRelayBadge": "掃碼配對",
       "pushBadge": "通知",
       "menu": "{name} 的更多操作",
-      "removeAllDirect": "移除全部直接存取的瀏覽器"
+      "removeAllDirect": "移除全部直接存取的瀏覽器",
+      "loading": "正在讀取裝置…",
+      "relayUnavailable": "讀不到掃碼配對的裝置。"
     },
     "description": "在手機或其他電腦上使用這台電腦上的 Codeg。",
     "expand": "展開",
@@ -4984,7 +4991,6 @@
     "methods": {
       "title": "連線方式",
       "description": "可以同時開啟多種，裝置會自動選能連上的那一個。",
-      "addOwn": "新增自架中繼",
       "addOwnHint": "部署在你自己的伺服器上，資料只經過你的機器（{count}/{max}）"
     },
     "status": {
@@ -5015,7 +5021,9 @@
       },
       "signInAgain": "重新登入",
       "reauthorize": "重新授權",
-      "chooseRegion": "選擇地區"
+      "chooseRegion": "選擇地區",
+      "openConsole": "開啟 SpaceRing 主控台",
+      "clockSkew": "這台電腦的時鐘與 SpaceRing 相差約 {minutes} 分鐘，配對和登入可能失敗。請在系統設定中開啟自動設定時間。"
     }
   },
   "RemoteAccess": {
@@ -5084,9 +5092,29 @@
         }
       },
       "addedTitle": "已新增 {device}",
-      "addedDescription": "之後在手機上直接開啟即可（建議在手機瀏覽器裡「加入主畫面」）。隨時可以在「設定 → 遠端存取 → 裝置」裡移除。",
+      "addedDescription": "之後在手機上直接開啟即可：用 Codeg App，或在新增它的瀏覽器裡開啟（建議「加入主畫面」）。隨時可以在「設定 → 遠端存取 → 裝置」中移除。",
       "addAnother": "再新增一台",
-      "finish": "完成"
+      "finish": "完成",
+      "qrPairingLabel": "配對裝置用的 QR 碼",
+      "qrAddressLabel": "直接存取位址的 QR 碼",
+      "needsAccessToken": "需要輸入存取權杖確認",
+      "directScanSteps": {
+        "scan": {
+          "title": "用 Codeg App 掃碼",
+          "detail": "在手機上的 App 裡新增電腦，掃描這個 QR 碼"
+        },
+        "allow": {
+          "title": "在這裡允許",
+          "detail": "裝置名稱會顯示在這裡，按一下「允許」"
+        },
+        "done": {
+          "title": "完成",
+          "detail": "之後它會自動連線，不需要存取權杖"
+        }
+      },
+      "addManually": "手動新增",
+      "scanInstead": "用 App 掃碼",
+      "qrDirectPairingLabel": "用 Codeg App 新增裝置的 QR 碼"
     },
     "approval": {
       "title": "要新增這台裝置嗎？",
@@ -5100,7 +5128,35 @@
       "allow": "允許",
       "decideFailed": "操作失敗：{message}",
       "via": "經 {relay}",
-      "matchHint": "兩邊一致再點「允許」"
+      "matchHint": "兩邊一致再點「允許」",
+      "fullControl": "此裝置將能完全控制這台電腦；之後移除它只能切斷存取，無法撤銷它已經做過的變更。",
+      "answerFailed": "未能送出你的選擇，請重試。",
+      "viaDirect": "直接存取",
+      "directAsk": "{device} 要求透過直接存取連線",
+      "directFrom": "來自 <code>{address}</code>",
+      "directHint": "只有在你剛用該裝置掃碼時才允許。",
+      "directDevicesFull": "直接存取裝置已滿。請在「裝置」中移除不再使用的裝置後重新掃碼。",
+      "addsKnownDevice": "已是你的裝置",
+      "addsLanAsk": "{device} 想要新增區域網路存取",
+      "addsRelayAsk": "{device} 想要新增中繼存取",
+      "addsHint": "它已經能透過一種方式存取這台電腦。允許後它也能用這種方式；之後移除該裝置會同時移除兩種方式。",
+      "accountAsk": "你的 SpaceRing 帳號上的 {device} 要求連線到這台電腦",
+      "accountHint": "只有在你剛用該裝置選擇這台電腦時才允許。"
+    },
+    "srnSignOut": {
+      "title": "要登出 SpaceRing 嗎？",
+      "description": "這台電腦開著 SpaceRing 中繼。登出後，經 SpaceRing 連線的裝置會中斷，重新登入前都連不上。",
+      "confirm": "登出",
+      "cancel": "取消"
+    },
+    "sharedToken": {
+      "title": "輸入存取權杖以確認這項操作",
+      "description": "這個瀏覽器是透過直接存取加入的裝置，裝置不能自行管理遠端存取。輸入這個 Codeg 的存取權杖來確認。權杖只用於這一次操作，不會儲存。",
+      "label": "存取權杖",
+      "confirm": "確認",
+      "cancel": "取消",
+      "wrongToken": "存取權杖不正確，請檢查後重試。",
+      "notSharedToken": "這是某台裝置的權杖，不是這個 Codeg 的存取權杖。"
     }
   },
   "DirectoryBrowser": {
@@ -5266,7 +5322,8 @@
       "fr": "法語",
       "pt": "葡萄牙語",
       "ar": "阿拉伯語"
-    }
+    },
+    "moreActions": "{name} 的更多操作"
   },
   "ModelProviderSettings": {
     "sectionTitle": "模型供應商",
@@ -5570,7 +5627,9 @@
       "save": "儲存",
       "delete": "刪除",
       "dragSort": "拖曳排序",
-      "dragSortMessage": "拖曳排序快捷訊息：{name}"
+      "dragSortMessage": "拖曳排序快捷訊息：{name}",
+      "editOrder": "編輯順序",
+      "doneOrder": "完成"
     },
     "fields": {
       "title": "標題",
@@ -5593,7 +5652,8 @@
       "created": "已建立快捷訊息",
       "saved": "已儲存快捷訊息",
       "deleted": "已刪除快捷訊息"
-    }
+    },
+    "noMatch": "沒有符合的快捷訊息。"
   },
   "ConversationTags": {
     "tags": "標籤",
@@ -6128,6 +6188,7 @@
     "disconnectedTitle": "連線已中斷",
     "reconnectingDescription": "正在嘗試重新連線伺服器，通常會在幾秒內自動恢復。",
     "reconnectNow": "立即重新連線",
+    "switchComputer": "切換電腦",
     "sessionExpiredTitle": "工作階段已過期",
     "sessionExpiredDescription": "登入狀態已失效，請重新登入以繼續。",
     "proxySignInTitle": "登入已過期",
@@ -6165,7 +6226,17 @@
     "networkError": "無法連線推播服務",
     "lastFailure": "上次推播失敗：{time} · {reason}",
     "expired": "訂閱已失效，請重新開啟",
-    "limitations": "iOS 需要 16.4 以上並先加入主畫面；Chrome 的推播走 FCM，電腦的網路要能存取它，中國大陸的網路下通常用不了。"
+    "limitations": "iOS 需要 16.4 以上並先加入主畫面；Chrome 的推播走 FCM，電腦的網路要能存取它，中國大陸的網路下通常用不了。",
+    "homeScreenRequired": "在 iPhone 和 iPad 上，要先把這個頁面加入主畫面才能收推播：點「分享」→「加入主畫面」，再從主畫面開啟 Codeg（需要 iOS 16.4 以上）。",
+    "unsupported": "這個瀏覽器收不到推播通知。",
+    "nativeDescription": "即使 Codeg App 已關閉或在背景，也能在這支手機上收到通知。",
+    "nativeExpired": "這支手機的推播註冊已過期。App 下次開啟這台電腦時會自動續上。",
+    "nativePermissionDenied": "系統設定中已關閉 Codeg 的通知。在那裡重新開啟後，推播會自動恢復。",
+    "nativeUnsupported": "這支手機沒有 Google 推播服務，Codeg 只能在 App 開啟時提醒你。",
+    "nativeNoToken": "手機的推播服務還沒有回應，請稍後再試。",
+    "nativeRateLimited": "Codeg 推播服務要求稍候，請一分鐘後再試。",
+    "nativeGatewayFailed": "無法連線到 Codeg 推播服務，請稍後再試。",
+    "nativeLimitations": "推播經由 Codeg 推播服務及 Apple 或 Google 送達手機，內容全程加密，只有這支手機能解開。"
   },
   "LiveFeedback": {
     "placeholder": "在 {agent} 工作時給它留言…",
@@ -6279,7 +6350,8 @@
     "eventsTitle": "事件",
     "eventsHint": "關掉不想被打斷的事件。同一事件在數秒內重複觸發時只通知一次。權限請求包含計畫核准。",
     "eventBackgroundTask": "背景任務",
-    "eventWorkTask": "待辦任務"
+    "eventWorkTask": "待辦任務",
+    "nativeAppNote": "在 Codeg App 裡，提醒以 App 推播通知的形式送到這支手機，這裡不使用瀏覽器通知。"
   },
   "WindowAttentionSettings": {
     "title": "工作列 / Dock 提醒",
@@ -6982,6 +7054,7 @@
     "requeueSessionLabel": "下次執行的會話",
     "requeueSessionContinue": "繼續原會話",
     "requeueSessionFresh": "新會話從頭開始",
+    "moreActions": "更多操作",
     "actionArchive": "封存",
     "actionUnarchive": "取消封存",
     "actionDefer": "以後處理",
@@ -12259,7 +12332,8 @@
         "hiddenMark": "已隱藏",
         "setUpPrimary": "初始化主助手",
         "filter": "篩選",
-        "showHidden": "顯示已隱藏的助手（{count}）"
+        "showHidden": "顯示已隱藏的助手（{count}）",
+        "primary": "主助理"
       },
       "choice": {
         "other": "其他",
@@ -14099,7 +14173,7 @@
       },
       "encrypted": {
         "title": "端對端加密",
-        "text": "中繼只轉送密文，看不到你的程式碼和對話"
+        "text": "連線端對端加密，中繼只轉送密文"
       },
       "regions": {
         "title": "多地區",
@@ -14118,7 +14192,13 @@
     },
     "manageOnComputer": {
       "title": "SpaceRing 帳號請在電腦上管理",
-      "text": "登入、登出 SpaceRing 只能在執行這台 Codeg 的電腦上操作，經中繼或遠端視窗存取時無法使用。"
+      "text": "登入、登出 SpaceRing 只能在直接開啟的 Codeg 裡操作（在執行它的電腦上，或透過直接存取），經中繼或遠端視窗存取時無法使用。"
+    },
+    "readOnly": {
+      "signedOut": "這台電腦未登入 SRN",
+      "pending": "電腦上正在登入",
+      "unreadable": "請在電腦上重新登入",
+      "manageOnComputer": "在電腦上登入或管理"
     }
   },
   "SrnCallback": {
@@ -14129,7 +14209,8 @@
     "declined": "登入已被拒絕。",
     "invalid": "這個登入連結不完整或已被使用，請從設定中重新開始。",
     "failed": "登入未能完成。",
-    "backToSettings": "返回設定"
+    "backToSettings": "返回設定",
+    "needsAccessToken": "在這個瀏覽器上完成登入需要這個 Codeg 的存取權杖。請回到設定重新登入。"
   },
   "UsageLimits": {
     "tabLimits": "額度",
@@ -15028,5 +15109,135 @@
         "nameTaken": "你有一項名為 codeg-extension-authoring 的技能擋著。在 技能 › Codeg 管理的 中把它改名後，才能使用內建的這一項。"
       }
     }
+  },
+  "NativeShell": {
+    "saveFailed": "無法儲存檔案：{message}"
+  },
+  "Mobile": {
+    "tabs": {
+      "conversations": "工作階段",
+      "assistant": "助理",
+      "tasks": "任務",
+      "settings": "設定"
+    },
+    "tabBar": "主導覽",
+    "back": "返回",
+    "linkNotFound": "找不到連結指向的會話",
+    "offer": {
+      "text": "在觸控裝置上？行動版介面更順手。",
+      "switch": "切換",
+      "dismiss": "關閉"
+    },
+    "conversations": {
+      "groups": {
+        "needs_you": "需要你處理",
+        "running": "執行中",
+        "pinned": "置頂",
+        "unread": "有新結果",
+        "recent": "最近"
+      },
+      "empty": "這裡還沒有對話",
+      "loadFailed": "工作階段載入失敗",
+      "retry": "重試",
+      "untitled": "未命名工作階段",
+      "unread": "未讀",
+      "open": "開啟",
+      "markRead": "標為已讀",
+      "markReadFailed": "標為已讀失敗",
+      "delete": "刪除",
+      "deleteTitle": "刪除這個工作階段？",
+      "deleteText": "工作階段及其訊息將被刪除。",
+      "deleteFailed": "刪除工作階段失敗",
+      "cancel": "取消",
+      "emptyFiltered": "這個篩選下沒有對話",
+      "markAllRead": "全部已讀"
+    },
+    "conversation": {
+      "newTitle": "新工作階段",
+      "untitled": "未命名工作階段",
+      "chat": "對話",
+      "files": "檔案與變更",
+      "more": "更多操作",
+      "newConversation": "新增工作階段",
+      "rename": "重新命名",
+      "renameTitle": "重新命名工作階段",
+      "renameFailed": "重新命名工作階段失敗",
+      "save": "儲存",
+      "cancel": "取消",
+      "pin": "置頂",
+      "unpin": "取消置頂",
+      "delete": "刪除",
+      "deleteTitle": "刪除這個工作階段？",
+      "deleteText": "工作階段及其訊息將被刪除。",
+      "deleteFailed": "刪除工作階段失敗",
+      "notFound": "這個工作階段已經不存在了",
+      "folderNotFound": "工作區中沒有這個資料夾",
+      "terminal": "終端機"
+    },
+    "files": {
+      "title": "檔案與變更",
+      "close": "關閉"
+    },
+    "me": {
+      "machine": "電腦",
+      "thisMachine": "這台機器",
+      "current": "目前",
+      "addMachine": "新增其他機器",
+      "addMachineHint": "在這裡切換你的多台電腦",
+      "switchMachine": "切換電腦",
+      "switchMachineHint": "開啟你的其他電腦，或新增一台",
+      "comingSoon": "即將推出",
+      "workbench": "工作台",
+      "extensions": "擴充功能",
+      "status": "服務狀態",
+      "projects": "專案",
+      "system": "系統",
+      "agentsModels": "智能體與模型",
+      "preferences": "偏好"
+    },
+    "newConversation": "新對話",
+    "row": {
+      "needs": {
+        "permission": "待核准",
+        "question": "待回答",
+        "plan": "待確認計畫",
+        "other": "待處理"
+      },
+      "cancelled": "已取消"
+    },
+    "filter": {
+      "title": "篩選",
+      "tags": "標籤",
+      "scope": "範圍",
+      "all": "全部對話",
+      "chatHint": "不綁定專案",
+      "count": "{count} 個",
+      "branchWithWorktrees": "{branch} +{count} 工作樹",
+      "ungrouped": "未分組"
+    },
+    "tasks": {
+      "modes": {
+        "todo": "待辦",
+        "prs": "Pull Request",
+        "issues": "Issues"
+      },
+      "switchTo": "顯示",
+      "closeMenu": "關閉選單"
+    },
+    "split": {
+      "showList": "顯示列表",
+      "hideList": "隱藏列表",
+      "emptyConversations": "選擇一個對話",
+      "emptyConversationsHint": "從列表中選一個，或是新增對話。",
+      "emptyAssistant": "選擇一個助理",
+      "emptyAssistantHint": "從列表中選一個助理開始對話。",
+      "emptySettings": "選擇一個頁面",
+      "emptySettingsHint": "從列表中選一個頁面，在這裡開啟。"
+    }
+  },
+  "MobileAgentSettings": {
+    "editOrder": "編輯順序",
+    "done": "完成",
+    "chooseAgent": "選擇一個智能體查看詳情。"
   }
 }

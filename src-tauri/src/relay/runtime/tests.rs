@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use codeg_relay_proto::{
-    close, feature, reason, AccessKey, Ctrl, DeviceEntry, HostIdentity, Limits, Region,
+    close, feature, reason, AccessKey, Ctrl, DeviceEntry, HostIdentity, Jwks, Limits, Region,
     DEVICE_RELAYS_MAX,
 };
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
@@ -52,6 +52,39 @@ impl SecretBackend for MemorySecrets {
     fn delete(&self, name: &str) -> Result<(), String> {
         self.values.lock().unwrap().remove(name);
         Ok(())
+    }
+}
+
+/// A keychain that can be locked: reading and writing fail meanwhile.
+#[derive(Default)]
+struct LockableSecrets {
+    inner: MemorySecrets,
+    locked: AtomicBool,
+}
+
+impl LockableSecrets {
+    fn check(&self) -> Result<(), String> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err("the keychain is locked".into());
+        }
+        Ok(())
+    }
+}
+
+impl SecretBackend for LockableSecrets {
+    fn get(&self, name: &str) -> Result<Option<String>, String> {
+        self.check()?;
+        self.inner.get(name)
+    }
+
+    fn set(&self, name: &str, value: &str) -> Result<(), String> {
+        self.check()?;
+        self.inner.set(name, value)
+    }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.check()?;
+        self.inner.delete(name)
     }
 }
 
@@ -262,7 +295,7 @@ struct FakeSrn {
     registered: AtomicUsize,
     /// `false`: getting a token waits until it turns `true` again.
     open: watch::Sender<bool>,
-    /// Every `set_region_api`, in order.
+    /// The `api` origin of every `set_region`, in order.
     apis: Mutex<Vec<Option<String>>>,
 }
 
@@ -344,8 +377,15 @@ impl SrnPort for FakeSrn {
         })
     }
 
-    fn set_region_api(&self, api: Option<String>) {
-        self.apis.lock().unwrap().push(api);
+    fn set_region(&self, region: Option<SelectedRegion>) {
+        self.apis
+            .lock()
+            .unwrap()
+            .push(region.map(|region| region.api));
+    }
+
+    async fn relay_jwks(&self) -> Result<Jwks, String> {
+        Err("no keys in this double".into())
     }
 }
 
@@ -393,6 +433,8 @@ struct FakeTunnel {
     /// The device its streams were let through for.
     ready: Mutex<Option<i32>>,
     visible: AtomicBool,
+    /// Its Device has not proved itself yet (S3.10).
+    unproven: AtomicBool,
 }
 
 impl FakeTunnel {
@@ -433,6 +475,10 @@ impl TunnelControl for FakeTunnel {
     fn visible(&self) -> bool {
         self.visible.load(Ordering::SeqCst)
     }
+
+    fn proven(&self) -> bool {
+        !self.unproven.load(Ordering::SeqCst)
+    }
 }
 
 fn router() -> RelayRouter {
@@ -459,12 +505,12 @@ fn region(id: &str, nodes: &[&str]) -> Region {
         name: id.to_uppercase(),
         names: BTreeMap::new(),
         api: format!("https://api-{id}.spacering.net"),
-        shell_domain: format!("{id}.relay.spacering.net"),
+        shell_domain: format!("{id}.relay.codeg.app"),
         nodes: nodes
             .iter()
             .map(|node| RegionNode {
                 id: node.to_string(),
-                url: format!("https://{node}.nodes.spacering.net"),
+                url: format!("https://{node}.relay.codeg.app"),
                 weight: 1,
             })
             .collect(),
@@ -503,12 +549,14 @@ fn srn_id(node: &RegionNode) -> String {
 const PATIENT: Timing = Timing {
     node_ready: Duration::from_secs(5),
     region_switch: Duration::from_secs(5),
+    reconcile_retry: Duration::from_millis(50),
 };
 
 /// Short enough for the tests about timing out.
 const QUICK: Timing = Timing {
     node_ready: Duration::from_millis(150),
     region_switch: Duration::from_millis(200),
+    reconcile_retry: Duration::from_millis(50),
 };
 
 // ─── Harness ────────────────────────────────────────────────────────────
@@ -530,11 +578,17 @@ async fn harness() -> Harness {
 }
 
 async fn harness_with(timing: Timing, config: RegionsConfig) -> Harness {
+    harness_with_secrets(timing, config, Arc::new(MemorySecrets::default())).await
+}
+
+async fn harness_with_secrets(
+    timing: Timing,
+    config: RegionsConfig,
+    secrets: Arc<dyn SecretBackend>,
+) -> Harness {
     let db = fresh_in_memory_db().await.conn;
     // Each runtime gets a store of its own; leaking one per test is fine.
-    let identity: &'static IdentityStore = Box::leak(Box::new(IdentityStore::new(Arc::new(
-        MemorySecrets::default(),
-    ))));
+    let identity: &'static IdentityStore = Box::leak(Box::new(IdentityStore::new(secrets)));
     let broadcaster = Arc::new(WebEventBroadcaster::new());
     let events = broadcaster.subscribe();
     let links = Arc::new(FakeLinks::default());
@@ -592,6 +646,7 @@ impl Harness {
                 noise_pk: random_b64u(32),
                 tag: random_b64u(16),
                 token_hash: random_b64u(32),
+                device_group: None,
             },
         )
         .await
@@ -1527,7 +1582,13 @@ async fn an_approval_waits_for_room_before_it_can_be_allowed() {
     let (_, id) = h.online_relay(1, true).await;
     h.emitted();
 
-    let (approval, decision) = h.runtime.raise_approval("Tablet", "Safari", &id, "123456");
+    let (approval, decision) = h.runtime.raise_approval(
+        "Tablet",
+        "Safari",
+        &id,
+        ApprovalSource::Pair,
+        Some("123456"),
+    );
     let events = h.emitted();
     assert!(events.contains(&RELAY_APPROVAL_REQUESTED_EVENT.to_string()));
     let notes = h.app.notes.lock().unwrap().clone();
@@ -1563,11 +1624,15 @@ async fn a_denied_or_dropped_approval_resolves() {
     let mut h = harness().await;
     let (_, id) = h.online_relay(10, true).await;
 
-    let (denied, decision) = h.runtime.raise_approval("A", "ua", &id, "111111");
+    let (denied, decision) =
+        h.runtime
+            .raise_approval("A", "ua", &id, ApprovalSource::Pair, Some("111111"));
     h.runtime.decide_approval(&denied, false).unwrap();
     assert_eq!(decision.await, Ok(false));
 
-    let (timed_out, decision) = h.runtime.raise_approval("B", "ua", &id, "222222");
+    let (timed_out, decision) =
+        h.runtime
+            .raise_approval("B", "ua", &id, ApprovalSource::Pair, Some("222222"));
     h.emitted();
     h.runtime.drop_approval(&timed_out);
     assert!(decision.await.is_err());
@@ -1578,6 +1643,41 @@ async fn a_denied_or_dropped_approval_resolves() {
 }
 
 #[tokio::test]
+async fn an_account_device_is_asked_for_without_a_code() {
+    let mut h = harness().await;
+    let (_, id) = h.online_relay(10, true).await;
+    h.emitted();
+
+    let (approval, decision) =
+        h.runtime
+            .raise_approval("Pixel", "Chrome", &id, ApprovalSource::Account, None);
+    let listed = h.runtime.list_approvals();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].source, ApprovalSource::Account);
+    assert_eq!(listed[0].sas, None);
+    let notes = h.app.notes.lock().unwrap().clone();
+    assert!(notes[0].1.contains("Pixel") && notes[0].1.contains("SpaceRing account"));
+    assert!(!notes[0].1.contains("Verification code"));
+
+    h.runtime.decide_approval(&approval, true).unwrap();
+    assert_eq!(decision.await, Ok(true));
+    assert!(h.runtime.has_room());
+    h.runtime.note_auto_approved("Pixel", &id);
+    let notes = h.app.notes.lock().unwrap().clone();
+    assert!(notes[1].1.starts_with("Allowed") && notes[1].1.contains("Pixel"));
+}
+
+#[tokio::test]
+async fn account_devices_are_asked_for_until_the_person_says_otherwise() {
+    let h = harness().await;
+    assert!(!h.runtime.srn_account_auto_approve().await.unwrap());
+    assert!(h.runtime.set_srn_account_auto_approve(true).await.unwrap());
+    assert!(h.runtime.srn_account_auto_approve().await.unwrap());
+    assert!(!h.runtime.set_srn_account_auto_approve(false).await.unwrap());
+    assert!(!h.runtime.srn_account_auto_approve().await.unwrap());
+}
+
+#[tokio::test]
 async fn turning_relay_access_off_ends_tunnels_and_approvals() {
     let h = harness().await;
     let (_, id) = h.online_relay(10, true).await;
@@ -1585,7 +1685,9 @@ async fn turning_relay_access_off_ends_tunnels_and_approvals() {
     let generation = h.generation(&id);
     let (_, tunnel) = h.ready_tunnel(&id, device.id);
     h.runtime.start_pairing("dialog").unwrap();
-    let (_, decision) = h.runtime.raise_approval("Tablet", "ua", &id, "123456");
+    let (_, decision) =
+        h.runtime
+            .raise_approval("Tablet", "ua", &id, ApprovalSource::Pair, Some("123456"));
 
     // Its only relay switched off.
     h.runtime.update_own(&id, None, Some(false)).await.unwrap();
@@ -1809,6 +1911,91 @@ async fn the_ready_time_runs_only_once_a_token_is_in_hand() {
 }
 
 #[tokio::test]
+async fn a_node_whose_front_answers_5xx_is_left_at_once() {
+    // PATIENT: the ready time alone would keep the link there for long.
+    let h = harness().await;
+    let first = h.srn_online("cn").await;
+    let order = h.node_order("cn");
+    assert_eq!(first.origin, order[0].url);
+
+    // The relay behind the node's proxy is gone (502) or full (503).
+    first.dropped(Some(502));
+    wait_until("the next node", || h.links.count(SRN_LINK_ID) == 2).await;
+    assert!(first.stopped());
+    let second = h.links.latest(SRN_LINK_ID);
+    assert_eq!(second.origin, order[1].url);
+
+    // A network error alone is not enough: the node keeps its time.
+    second.online(3, true);
+    wait_until("online", || {
+        h.link_state(SRN_LINK_ID) == RelayLinkState::Online
+    })
+    .await;
+    second.dropped(None);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(h.links.count(SRN_LINK_ID), 2);
+    assert!(!second.stopped());
+}
+
+#[tokio::test]
+async fn a_full_nodes_retry_after_holds_the_next_round_back() {
+    // PATIENT: only the refusals end a node's turn.
+    let h = harness().await;
+    let first = h.srn_on("jp").await;
+    let full = || LinkState::Connecting {
+        last_error: Some(
+            LinkError::new(error_code::UNREACHABLE, "HTTP 503")
+                .with_status(503)
+                .with_retry_after(Duration::from_secs(2)),
+        ),
+    };
+
+    // Both nodes at their socket cap: each is left at once…
+    first.send(full());
+    wait_until("the second node", || h.links.count(SRN_LINK_ID) == 2).await;
+    h.links.latest(SRN_LINK_ID).send(full());
+
+    // …but the next round waits out their two seconds, not just its own
+    // backoff (at most one second here).
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert_eq!(h.links.count(SRN_LINK_ID), 2, "held back");
+    wait_until("the next round", || h.links.count(SRN_LINK_ID) == 3).await;
+    assert_eq!(
+        h.links.latest(SRN_LINK_ID).origin,
+        h.node_order("jp")[0].url
+    );
+}
+
+#[tokio::test]
+async fn a_node_added_while_the_round_waits_is_tried_at_once() {
+    let h = harness().await;
+    let first = h.srn_on("jp").await;
+    let full = || LinkState::Connecting {
+        last_error: Some(
+            LinkError::new(error_code::UNREACHABLE, "HTTP 503")
+                .with_status(503)
+                .with_retry_after(Duration::from_secs(10)),
+        ),
+    };
+    first.send(full());
+    wait_until("the second node", || h.links.count(SRN_LINK_ID) == 2).await;
+    h.links.latest(SRN_LINK_ID).send(full());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Both full for ten seconds; a node added meanwhile does not wait.
+    let added = "https://jp-c.relay.codeg.app";
+    h.regions.set(revised(&h.regions.current(), |regions| {
+        regions[1].nodes.push(RegionNode {
+            id: "jp-c".to_string(),
+            url: added.to_string(),
+            weight: 1,
+        });
+    }));
+    wait_until("the added node", || h.links.count(SRN_LINK_ID) == 3).await;
+    assert_eq!(h.links.latest(SRN_LINK_ID).origin, added);
+}
+
+#[tokio::test]
 async fn refusals_about_the_token_or_the_plan_keep_the_link_on_its_node() {
     let h = harness_with(QUICK, test_regions()).await;
     let first = h.srn_online("cn").await;
@@ -1923,7 +2110,7 @@ async fn a_node_at_a_new_address_is_left_for_it_and_a_new_weight_changes_nothing
     assert!(!first.stopped());
     assert_eq!(h.links.count(SRN_LINK_ID), 1);
 
-    let moved = "https://moved.nodes.spacering.net";
+    let moved = "https://moved.relay.codeg.app";
     h.regions.set(revised(&h.regions.current(), |regions| {
         for node in &mut regions[0].nodes {
             if node.id == current {
@@ -1977,6 +2164,47 @@ async fn the_next_node_is_dialed_only_once_the_old_link_has_ended() {
 
     first.finish();
     wait_until("the next node", || h.links.count(SRN_LINK_ID) == 2).await;
+}
+
+#[tokio::test]
+async fn a_relay_switched_off_and_on_logs_in_again_only_once_the_old_link_ended() {
+    let h = harness().await;
+    h.links.hold.store(true, Ordering::SeqCst);
+    let (_, id) = h.add_endpoint("https://relay.one").await;
+    h.switch_on(&id).await;
+    let first = h.links.latest(&id);
+    h.runtime.update_own(&id, None, Some(false)).await.unwrap();
+    assert!(first.stopped());
+
+    // A new login before the old link logged out could be replaced by the
+    // old one's late login (or replace it): the new one waits.
+    let on = {
+        let runtime = h.runtime.clone();
+        let id = id.clone();
+        tokio::spawn(async move { runtime.update_own(&id, None, Some(true)).await })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.links.count(&id), 1, "the old one still runs");
+
+    first.finish();
+    on.await.unwrap().unwrap();
+    assert_eq!(h.links.count(&id), 2);
+}
+
+#[tokio::test]
+async fn spacering_logs_in_again_only_once_its_old_link_ended() {
+    let h = harness().await;
+    h.links.hold.store(true, Ordering::SeqCst);
+    let first = h.srn_online("cn").await;
+
+    // Turning it on again starts afresh: the old link is stopped first.
+    h.runtime.set_srn_enabled(true).await.unwrap();
+    assert!(first.stopped());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.links.count(SRN_LINK_ID), 1, "the old one still runs");
+
+    first.finish();
+    wait_until("the new link", || h.links.count(SRN_LINK_ID) == 2).await;
 }
 
 // ─── Switching regions (§5.4) ───────────────────────────────────────────
@@ -2051,10 +2279,38 @@ async fn switching_regions_connects_the_new_one_before_leaving_the_old() {
 }
 
 #[tokio::test]
+async fn switching_straight_back_waits_for_the_old_regions_link_to_end() {
+    let h = harness().await;
+    h.links.hold.store(true, Ordering::SeqCst);
+    let cn = h.srn_online("cn").await;
+    h.runtime.set_srn_region("jp").await.unwrap();
+    wait_until("the jp link", || h.links.count(SRN_LINK_ID) == 2).await;
+    let jp = h.links.latest(SRN_LINK_ID);
+    jp.online(3, true);
+    wait_until("switched", || {
+        h.region_status().selected.as_deref() == Some("jp")
+    })
+    .await;
+
+    // Back to cn while its old link still has its moment to pass the list
+    // on: the new cn link must not log in next to it (the old one could
+    // replace it).
+    h.runtime.set_srn_region("cn").await.unwrap();
+    wait_until("the old cn link stopped", || cn.stopped()).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.links.count(SRN_LINK_ID), 2, "the old cn link still runs");
+
+    cn.finish();
+    wait_until("the new cn link", || h.links.count(SRN_LINK_ID) == 3).await;
+    assert_eq!(h.links.latest(SRN_LINK_ID).origin, h.node_order("cn")[0].url);
+    assert!(!jp.stopped(), "jp keeps working meanwhile");
+}
+
+#[tokio::test]
 async fn a_switch_not_online_in_time_keeps_the_old_region() {
     let timing = Timing {
-        node_ready: Duration::from_secs(5),
         region_switch: Duration::from_millis(200),
+        ..PATIENT
     };
     let h = harness_with(timing, test_regions()).await;
     let cn = h.srn_online("cn").await;
@@ -2116,7 +2372,7 @@ async fn the_last_region_chosen_wins() {
     );
     wait_until("the kr link", || h.links.count(SRN_LINK_ID) == 3).await;
     let kr = h.links.latest(SRN_LINK_ID);
-    assert_eq!(kr.origin, "https://kr-a.nodes.spacering.net");
+    assert_eq!(kr.origin, "https://kr-a.relay.codeg.app");
     assert!(!cn.stopped());
 
     kr.online(3, true);
@@ -2318,7 +2574,7 @@ async fn the_qr_opens_this_computers_page_and_lists_the_node_and_the_own_relays(
     let (_, own) = h.online_relay(10, true).await;
     let first = h.srn_online("cn").await;
     let order = h.node_order("cn");
-    let page = format!("https://{}.cn.relay.spacering.net", h.host_id());
+    let page = format!("https://{}.cn.relay.codeg.app", h.host_id());
     assert_eq!(h.runtime.page_origin().as_deref(), Some(page.as_str()));
 
     let pairing = h.runtime.start_pairing("dialog").unwrap();
@@ -2353,4 +2609,84 @@ async fn the_qr_opens_this_computers_page_and_lists_the_node_and_the_own_relays(
         })
     })
     .await;
+}
+
+// ─── Problems that pass by themselves (S3.11) ───────────────────────────
+
+#[tokio::test]
+async fn an_unreadable_identity_shows_on_the_relays_and_is_tried_again() {
+    let secrets = Arc::new(LockableSecrets::default());
+    let h = harness_with_secrets(PATIENT, test_regions(), secrets.clone()).await;
+    let (_, id) = h.add_endpoint("https://relay.one").await;
+    secrets.locked.store(true, Ordering::SeqCst);
+
+    let error = h
+        .runtime
+        .update_own(&id, None, Some(true))
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("identity"), "{error:?}");
+    // The relay is on and says why it does not connect.
+    assert!(h.runtime.status().enabled);
+    let link = h.link(&id);
+    assert_eq!(link.state, RelayLinkState::Error);
+    assert_eq!(
+        link.error.map(|error| error.code).as_deref(),
+        Some(error_code::IDENTITY_UNAVAILABLE)
+    );
+    assert_eq!(h.links.count(&id), 0);
+
+    // Still locked: the retries change nothing.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(h.links.count(&id), 0);
+    assert_eq!(h.link_state(&id), RelayLinkState::Error);
+
+    // Unlocked: a retry starts the link without anyone asking.
+    secrets.locked.store(false, Ordering::SeqCst);
+    wait_until("the link started by a retry", || h.links.count(&id) == 1).await;
+    assert_eq!(h.link_state(&id), RelayLinkState::Connecting);
+    assert!(!h.runtime.state().reconcile_failed);
+    assert!(h.runtime.status().host_id.is_some());
+}
+
+// ─── Devices proving themselves (S3.10) ─────────────────────────────────
+
+#[tokio::test]
+async fn a_tunnel_counts_as_online_only_once_its_device_proved_itself() {
+    let h = harness().await;
+    let (_, id) = h.online_relay(10, true).await;
+    let device = h.add_device("Phone").await;
+    let tunnel = Arc::new(FakeTunnel::default());
+    tunnel.unproven.store(true, Ordering::SeqCst);
+    tunnel.visible.store(true, Ordering::SeqCst);
+    let t = h
+        .runtime
+        .register_tunnel(&id, h.generation(&id), tunnel.clone())
+        .expect("a tunnel of a live link");
+    assert!(h.runtime.tunnel_ready(
+        t,
+        device.id,
+        &router(),
+        FirstCtrls::Resume {
+            ready: ready_ctrl()
+        }
+    ));
+
+    // Ready, but maybe a replayed handshake: not online yet.
+    assert_eq!(h.runtime.status().online_devices, 0);
+    assert!(h.runtime.live_device_ids().is_empty());
+    assert!(!h.runtime.device_visible(device.id));
+    let listed = h.runtime.list_devices().await.unwrap();
+    let row = listed.iter().find(|row| row.id == device.id).unwrap();
+    assert!(!row.online);
+    assert_eq!(row.via_relay_id, None);
+
+    tunnel.unproven.store(false, Ordering::SeqCst);
+    assert_eq!(h.runtime.status().online_devices, 1);
+    assert_eq!(h.runtime.live_device_ids(), vec![device.id]);
+    assert!(h.runtime.device_visible(device.id));
+    let listed = h.runtime.list_devices().await.unwrap();
+    let row = listed.iter().find(|row| row.id == device.id).unwrap();
+    assert!(row.online);
+    assert_eq!(row.via_relay_id.as_deref(), Some(id.as_str()));
 }

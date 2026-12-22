@@ -13,7 +13,7 @@ resolver = "2"
 [workspace.package]
 # The product version: a release bumps this line (and `tauri.conf.json`,
 # `package.json`); every member inherits it.
-version = "0.55.0"
+version = "0.57.0"
 edition = "2021"
 authors = ["feitao"]
 
@@ -32,6 +32,7 @@ codeg-personal-agent = { path = "crates/codeg-personal-agent" }
 codeg-computer-helper = { path = "apps/codeg-computer-helper", default-features = false }
 codeg-mcp = { path = "apps/codeg-mcp" }
 codeg-relay-proto = { path = "crates/codeg-relay-proto" }
+codeg-relay-client = { path = "crates/codeg-relay-client" }
 # Third-party, for the members: the versions and features the root package
 # declares (its own entries below carry the reasons), listed only where a
 # member uses them. Members take these with `workspace = true`.
@@ -353,7 +354,8 @@ futures = "0.3"
 futures-lite = "2"
 # gzip/brotli: send Accept-Encoding and transparently decompress on the
 # remote-workspace proxy path, matching the server's CompressionLayer.
-reqwest = { version = "0.12", features = ["stream", "json", "multipart", "gzip", "brotli"] }
+# socks: a SOCKS5 system proxy also carries the relay probes (`relay::link::probe`).
+reqwest = { version = "0.12", features = ["stream", "json", "multipart", "gzip", "brotli", "socks"] }
 flate2 = "1"
 bzip2 = "0.5"
 # DeepSeek Harness session logs (`~/.dsh/sessions/**/session.jsonl.zstd`) are a
@@ -408,7 +410,9 @@ tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
 # Eyeballs included — see `remote_proxy::connect_remote_ws`.
 # `server`/`service`/`http1`: the relay tunnel serves the app router over an
 # in-memory pipe to bridge WebSocket upgrades (`relay::tunnel::ws`).
-hyper-util = { version = "0.1", features = ["client-legacy", "tokio", "server", "service", "http1"] }
+# `client-proxy-system`: the relay link dials through the system proxy with
+# the same matcher reqwest uses (`relay::link::proxy`).
+hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy-system", "tokio", "server", "service", "http1"] }
 # Already in the graph via reqwest; named so the Harness catalog client can
 # tell a pooled connection the server closed under a request
 # (`hyper::Error::is_incomplete_message`) from any other failure, and send
@@ -483,11 +487,13 @@ junction = "1"
 # snapshots, find, history, the sign-in identity, the subframe fence, and the
 # workspace window's own resize hook — see `shim::windows::hold_resize_hook`,
 # which is why `Win32_UI_Shell` carries window subclassing here as well as the
-# stream helper).
+# stream helper), and a tab's rounded corners — a window region and the DPI it
+# is scaled by, see `shim::windows::round_corners` (`Win32_Graphics_Gdi`,
+# `Win32_UI_HiDpi`; wry turns both on already).
 # Versions track the ones wry 0.57 uses so the types line up with the handles
 # wry hands out — a second copy of either crate would make them distinct types.
 webview2-com = { version = "0.39", optional = true }
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Built-in browser Linux shim (isolated world, world-scoped eval, snapshots,
@@ -518,6 +524,21 @@ libc = "0.2"
 # and mint SpaceRing relay tokens.
 codeg-relay = { path = "apps/codeg-relay" }
 codeg-relay-proto = { workspace = true, features = ["test-utils"] }
+# SpaceRing's signing keys in the pairing ticket tests (`relay::srn_tickets`).
+ed25519-dalek = { workspace = true }
+# The Device side the mobile app uses, paired against the real host runtime
+# in `tests/relay_e2e.rs`.
+codeg-relay-client = { workspace = true }
+# The native push end-to-end tests (`tests/push_e2e.rs`) run the push gateway
+# in-process, register and subscribe with the phone's own push code, and open
+# what the fake APNs and FCM get with the phone's stored key (P-256 ECDH, which
+# ring does only with throwaway keys). Their fake APNs speaks HTTP/2. Test
+# builds only: `scripts/check-crate-boundaries.sh` keeps the gateway and the
+# phone's core out of the desktop and server builds.
+codeg-push = { path = "apps/codeg-push" }
+codeg-mobile-core = { path = "crates/codeg-mobile-core" }
+p256 = { version = "0.14", default-features = false, features = ["ecdh", "std"] }
+hyper = { version = "1", features = ["server", "http2"] }
 # `tests/it/delegation_e2e_uds.rs` drives the companion in-process, and the
 # lib's own tests read its tool schema.
 codeg-mcp = { workspace = true }

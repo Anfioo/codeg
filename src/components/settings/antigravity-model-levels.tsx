@@ -145,7 +145,7 @@ const KNOWN_LEVELS: Record<string, AntigravityLevel[]> = {
   "gemini-3.8-flash": ["low", "medium", "high"],
 }
 
-/** The models `agy acp` 1.5.20–1.5.32 sends as base id + level. For any
+/** The models `agy acp` 1.5.20–1.6.1 sends as base id + level. For any
  *  other id it sends the suffixed variant itself (`<id>-high`), which a
  *  gateway is unlikely to know. */
 const SPLIT_VERIFIED = new Set([
@@ -314,7 +314,7 @@ export function AntigravityModelLevelsEditor({
                       <button
                         aria-pressed={on}
                         className={cn(
-                          "h-6 rounded-full border px-2.5 text-2xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                          "h-6 rounded-4xl border px-2.5 text-2xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                           on
                             ? "border-primary bg-primary/10 text-foreground"
                             : "text-muted-foreground hover:text-foreground"

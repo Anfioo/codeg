@@ -4,16 +4,19 @@
 //!
 //! The Host picks one node of its selected region and sends its SpaceRing
 //! relay token to it, so the rules decide where a token may go: every node
-//! and every API origin must sit under the SpaceRing suffix, and nothing in
-//! the configuration may name a page domain (`<hostId>.<shellDomain>`) as a
-//! node. One failing rule rejects the whole configuration; the caller keeps
-//! the one it had.
+//! and every `shellDomain` must sit under the relay suffix
+//! (`.relay.codeg.app`), every regional API origin under the API suffix
+//! (`.spacering.net`, SpaceRing's own site), and nothing in the configuration
+//! may name a page domain (`<hostId>.<shellDomain>`) as a node. The two
+//! suffixes are kept apart so the pages relays serve are never same-site
+//! with SpaceRing. One failing rule rejects the whole configuration; the
+//! caller keeps the one it had.
 
 use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::consts::{HOST_ID_LEN, SRN_RELAY_HOST_SUFFIX};
+use crate::consts::{HOST_ID_LEN, SRN_API_HOST_SUFFIX, SRN_RELAY_HOST_SUFFIX};
 
 /// Largest configuration document accepted.
 pub const REGIONS_MAX_BYTES: usize = 65_536;
@@ -81,7 +84,7 @@ impl RegionsConfig {
     }
 
     /// The parent domain P shared by every `shellDomain`
-    /// (`relay.spacering.net`). The same for every region of a validated
+    /// (`relay.codeg.app`). The same for every region of a validated
     /// configuration.
     pub fn parent_domain(&self) -> Option<String> {
         let region = self.regions.first()?;
@@ -92,11 +95,13 @@ impl RegionsConfig {
 /// Which hosts a configuration may name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegionRules {
-    /// Every node host, regional API host and `shellDomain` ends with this.
-    /// With a leading dot it names subdomains only; without one it must
-    /// match the whole host or whole trailing labels (the same reading as
-    /// the Host's token rule).
-    pub suffix: String,
+    /// Every node host and `shellDomain` ends with this. With a leading dot
+    /// it names subdomains only; without one it must match the whole host or
+    /// whole trailing labels (the same reading as the Host's token rule).
+    pub relay_suffix: String,
+    /// Every regional `api` host other than [`RegionRules::main_api`] ends
+    /// with this, read like `relay_suffix`.
+    pub api_suffix: String,
     /// The main SpaceRing API origin, always an acceptable `api`.
     pub main_api: String,
     /// Debug builds pointing at local relays: node urls and `api` may also be
@@ -110,7 +115,8 @@ pub struct RegionRules {
 impl RegionRules {
     pub fn production() -> Self {
         RegionRules {
-            suffix: SRN_RELAY_HOST_SUFFIX.to_owned(),
+            relay_suffix: SRN_RELAY_HOST_SUFFIX.to_owned(),
+            api_suffix: SRN_API_HOST_SUFFIX.to_owned(),
             main_api: MAIN_API.to_owned(),
             allow_loopback_http: false,
         }
@@ -179,15 +185,15 @@ pub fn validate_regions(config: &RegionsConfig, rules: &RegionRules) -> Result<(
             ));
         }
         if region.api != rules.main_api {
-            check_origin(&region.api, rules)
+            check_origin(&region.api, &rules.api_suffix, rules.allow_loopback_http)
                 .map_err(|why| RegionsError(format!("region {r}: api: {why}")))?;
         }
 
         let domain = region.shell_domain.as_str();
-        if !is_hostname(domain) || !has_suffix(domain, &rules.suffix) {
+        if !is_hostname(domain) || !has_suffix(domain, &rules.relay_suffix) {
             return fail(format!(
                 "region {r}: shellDomain {domain:?} must be a lowercase host name ending with {:?}",
-                rules.suffix
+                rules.relay_suffix
             ));
         }
         if !shell_domains.insert(domain) {
@@ -218,7 +224,7 @@ pub fn validate_regions(config: &RegionsConfig, rules: &RegionRules) -> Result<(
                     node.weight
                 ));
             }
-            let origin = check_origin(&node.url, rules)
+            let origin = check_origin(&node.url, &rules.relay_suffix, rules.allow_loopback_http)
                 .map_err(|why| RegionsError(format!("node {n}: url: {why}")))?;
             if !urls.insert(node.url.as_str()) {
                 return fail(format!("node {n}: duplicate url {:?}", node.url));
@@ -279,9 +285,13 @@ struct CheckedOrigin<'a> {
 }
 
 /// A node url or a regional `api`: `https://<host>` exactly (lowercase, no
-/// port, path, trailing slash, query or user info) with the host under the
-/// suffix, or, when the rules allow it, a loopback origin.
-fn check_origin<'a>(url: &'a str, rules: &RegionRules) -> Result<CheckedOrigin<'a>, String> {
+/// port, path, trailing slash, query or user info) with the host under
+/// `suffix`, or, when `allow_loopback` is set, a loopback origin.
+fn check_origin<'a>(
+    url: &'a str,
+    suffix: &str,
+    allow_loopback: bool,
+) -> Result<CheckedOrigin<'a>, String> {
     let Some((scheme, authority)) = url.split_once("://") else {
         return Err(format!("{url:?} is not an origin"));
     };
@@ -296,7 +306,7 @@ fn check_origin<'a>(url: &'a str, rules: &RegionRules) -> Result<CheckedOrigin<'
     }
     let (host, port) = split_authority(authority);
 
-    if rules.allow_loopback_http && matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
+    if allow_loopback && matches!(host, "127.0.0.1" | "localhost" | "[::1]") {
         if !matches!(scheme, "https" | "http") {
             return Err(format!("{url:?} must use https or http"));
         }
@@ -323,11 +333,8 @@ fn check_origin<'a>(url: &'a str, rules: &RegionRules) -> Result<CheckedOrigin<'
     if port.is_some() {
         return Err(format!("{url:?} must not carry a port"));
     }
-    if !is_hostname(host) || !has_suffix(host, &rules.suffix) {
-        return Err(format!(
-            "{url:?} must name a lowercase host ending with {:?}",
-            rules.suffix
-        ));
+    if !is_hostname(host) || !has_suffix(host, suffix) {
+        return Err(format!("{url:?} must name a lowercase host ending with {suffix:?}"));
     }
     Ok(CheckedOrigin {
         host,
@@ -446,10 +453,10 @@ mod tests {
                     "name": "Mainland China",
                     "names": {"zh-CN": "中国大陆", "zh-TW": "中國大陸"},
                     "api": "https://cn.spacering.net",
-                    "shellDomain": "cn.relay.spacering.net",
+                    "shellDomain": "cn.relay.codeg.app",
                     "nodes": [
-                        {"id": "cn-1", "url": "https://cn-1.relay.spacering.net"},
-                        {"id": "cn-2", "url": "https://cn-2.relay.spacering.net", "weight": 2}
+                        {"id": "cn-1", "url": "https://cn-1.relay.codeg.app"},
+                        {"id": "cn-2", "url": "https://cn-2.relay.codeg.app", "weight": 2}
                     ]
                 },
                 {
@@ -457,8 +464,8 @@ mod tests {
                     "name": "Japan",
                     "names": {"zh-CN": "日本"},
                     "api": "https://spacering.net",
-                    "shellDomain": "jp.relay.spacering.net",
-                    "nodes": [{"id": "jp-1", "url": "https://jp-1.relay.spacering.net"}]
+                    "shellDomain": "jp.relay.codeg.app",
+                    "nodes": [{"id": "jp-1", "url": "https://jp-1.relay.codeg.app"}]
                 }
             ]
         })
@@ -515,7 +522,7 @@ mod tests {
         let config = parse_regions(&text, &prod()).unwrap();
         assert_eq!(config.rev, 7);
         let cn = config.region("cn").unwrap();
-        assert_eq!(cn.shell_domain, "cn.relay.spacering.net");
+        assert_eq!(cn.shell_domain, "cn.relay.codeg.app");
         assert_eq!(cn.names["zh-TW"], "中國大陸");
         assert_eq!(cn.nodes[0].weight, 1, "weight defaults to 1");
         assert_eq!(cn.nodes[1].weight, 2);
@@ -523,7 +530,7 @@ mod tests {
         assert!(config.region("kr").is_none());
         assert_eq!(
             config.parent_domain().as_deref(),
-            Some("relay.spacering.net")
+            Some("relay.codeg.app")
         );
 
         // Serializes back to the same document (defaults omitted).
@@ -585,10 +592,10 @@ mod tests {
                 .map(|i| {
                     let mut region = template.clone();
                     region.id = format!("r{i}");
-                    region.shell_domain = format!("r{i}.relay.spacering.net");
+                    region.shell_domain = format!("r{i}.relay.codeg.app");
                     region.nodes = vec![node(
                         &format!("r{i}-1"),
-                        &format!("https://r{i}-1.relay.spacering.net"),
+                        &format!("https://r{i}-1.relay.codeg.app"),
                     )];
                     region
                 })
@@ -604,7 +611,7 @@ mod tests {
                 .map(|i| {
                     node(
                         &format!("jp-{i}"),
-                        &format!("https://jp-{i}.relay.spacering.net"),
+                        &format!("https://jp-{i}.relay.codeg.app"),
                     )
                 })
                 .collect();
@@ -623,12 +630,12 @@ mod tests {
                     .map(|r| {
                         let mut region = template.clone();
                         region.id = (*r).to_owned();
-                        region.shell_domain = format!("{r}.relay.spacering.net");
+                        region.shell_domain = format!("{r}.relay.codeg.app");
                         region.nodes = (0..per_region)
                             .map(|i| {
                                 node(
                                     &format!("{r}-{i}"),
-                                    &format!("https://{r}-{i}.relay.spacering.net"),
+                                    &format!("https://{r}-{i}.relay.codeg.app"),
                                 )
                             })
                             .collect();
@@ -687,28 +694,34 @@ mod tests {
     #[test]
     fn node_url_is_a_bare_https_origin_under_the_suffix() {
         for bad in [
-            "http://cn-1.relay.spacering.net",
-            "wss://cn-1.relay.spacering.net",
-            "https://cn-1.relay.spacering.net:443",
-            "https://cn-1.relay.spacering.net:8443",
-            "https://cn-1.relay.spacering.net/",
-            "https://cn-1.relay.spacering.net/v1",
-            "https://cn-1.relay.spacering.net?a=1",
-            "https://cn-1.relay.spacering.net#x",
-            "https://user@cn-1.relay.spacering.net",
-            "https://CN-1.relay.spacering.net",
-            "https://cn-1.relay.spacering.net.",
-            "https://cn_1.relay.spacering.net",
-            "https://cn-1.relay.spacering.network",
+            "http://cn-1.relay.codeg.app",
+            "wss://cn-1.relay.codeg.app",
+            "https://cn-1.relay.codeg.app:443",
+            "https://cn-1.relay.codeg.app:8443",
+            "https://cn-1.relay.codeg.app/",
+            "https://cn-1.relay.codeg.app/v1",
+            "https://cn-1.relay.codeg.app?a=1",
+            "https://cn-1.relay.codeg.app#x",
+            "https://user@cn-1.relay.codeg.app",
+            "https://CN-1.relay.codeg.app",
+            "https://cn-1.relay.codeg.app.",
+            "https://cn_1.relay.codeg.app",
+            "https://cn-1.relay.codeg.application",
             "https://cn-1.relay.example.com",
+            // The relay parent itself and hosts outside it: the API suffix
+            // and SpaceRing's own site never name a node.
+            "https://relay.codeg.app",
+            "https://evilrelay.codeg.app",
+            "https://cn-1.codeg.app",
+            "https://cn-1.spacering.net",
             "https://spacering.net",
             "https://evilspacering.net",
             // Not valid punycode: a URL parser refuses or rewrites it.
-            "https://xn--a.relay.spacering.net",
-            "https://xn--.relay.spacering.net",
+            "https://xn--a.relay.codeg.app",
+            "https://xn--.relay.codeg.app",
             "https://127.0.0.1",
             "https://[::1]",
-            "cn-1.relay.spacering.net",
+            "cn-1.relay.codeg.app",
             "https://",
         ] {
             rejects("url", |c| c.regions[0].nodes[0].url = bad.into());
@@ -718,15 +731,15 @@ mod tests {
     #[test]
     fn node_urls_unique() {
         rejects("duplicate url", |c| {
-            c.regions[0].nodes[1].url = "https://cn-1.relay.spacering.net".into()
+            c.regions[0].nodes[1].url = "https://cn-1.relay.codeg.app".into()
         });
         rejects("duplicate url", |c| {
-            c.regions[1].nodes[0].url = "https://cn-1.relay.spacering.net".into()
+            c.regions[1].nodes[0].url = "https://cn-1.relay.codeg.app".into()
         });
     }
 
     #[test]
-    fn api_is_main_or_under_the_suffix() {
+    fn api_is_main_or_under_the_api_suffix() {
         accepts_with(&prod(), |c| {
             c.regions[0].api = "https://spacering.net".into()
         });
@@ -741,6 +754,9 @@ mod tests {
             "https://cn.spacering.net/api",
             "https://evil.example",
             "https://spacering.net.evil.example",
+            // The relay suffix is not an API suffix.
+            "https://cn.relay.codeg.app",
+            "https://api.codeg.app",
             "",
         ] {
             rejects("api", |c| c.regions[0].api = bad.into());
@@ -757,13 +773,17 @@ mod tests {
     #[test]
     fn shell_domain_is_a_lowercase_host_under_the_suffix() {
         for bad in [
-            "CN.relay.spacering.net",
+            "CN.relay.codeg.app",
             "cn.relay.example.com",
+            "relay.codeg.app",
+            "cn.codeg.app",
             "spacering.net",
-            "cn..relay.spacering.net",
-            "https://cn.relay.spacering.net",
-            "cn.relay.spacering.net:443",
-            "-cn.relay.spacering.net",
+            // The API suffix is not a relay suffix.
+            "cn.spacering.net",
+            "cn..relay.codeg.app",
+            "https://cn.relay.codeg.app",
+            "cn.relay.codeg.app:443",
+            "-cn.relay.codeg.app",
             "",
         ] {
             rejects("shellDomain", |c| c.regions[0].shell_domain = bad.into());
@@ -773,7 +793,7 @@ mod tests {
     #[test]
     fn shell_domains_unique() {
         rejects("duplicate shellDomain", |c| {
-            c.regions[1].shell_domain = "cn.relay.spacering.net".into()
+            c.regions[1].shell_domain = "cn.relay.codeg.app".into()
         });
     }
 
@@ -781,29 +801,37 @@ mod tests {
     fn node_is_never_a_shell_domain_or_under_one() {
         // A node named like another region's entry.
         rejects("under shellDomain", |c| {
-            c.regions[1].nodes[0].url = "https://cn.relay.spacering.net".into()
+            c.regions[1].nodes[0].url = "https://cn.relay.codeg.app".into()
         });
         // A node under a region entry, where page origins live.
         rejects("under shellDomain", |c| {
-            c.regions[1].nodes[0].url = "https://jp-1.jp.relay.spacering.net".into()
+            c.regions[1].nodes[0].url = "https://jp-1.jp.relay.codeg.app".into()
         });
     }
 
     #[test]
     fn shell_domains_share_one_parent() {
         rejects("like the others", |c| {
-            c.regions[1].shell_domain = "jp.edge.spacering.net".into()
+            c.regions[1].shell_domain = "jp.edge.relay.codeg.app".into()
         });
-        // Every node sits under that parent too.
-        rejects("is not under", |c| {
-            c.regions[1].nodes[0].url = "https://jp-1.edge.spacering.net".into()
-        });
-        rejects("is not under", |c| {
-            c.regions[1].nodes[0].url = "https://jp-1.spacering.net".into()
+        // Every node sits under that parent too: with every entry one level
+        // deeper, nodes directly under the relay suffix are outside it.
+        let deeper = |c: &mut RegionsConfig| {
+            c.regions[0].shell_domain = "cn.edge.relay.codeg.app".into();
+            c.regions[1].shell_domain = "jp.edge.relay.codeg.app".into();
+        };
+        rejects("is not under", deeper);
+        accepts_with(&prod(), |c| {
+            deeper(c);
+            for region in &mut c.regions {
+                for node in &mut region.nodes {
+                    node.url = format!("https://{}.edge.relay.codeg.app", node.id);
+                }
+            }
         });
         // A deeper node is still under the parent.
         accepts_with(&prod(), |c| {
-            c.regions[1].nodes[0].url = "https://a.jp-1.relay.spacering.net".into()
+            c.regions[1].nodes[0].url = "https://a.jp-1.relay.codeg.app".into()
         });
     }
 
@@ -834,7 +862,7 @@ mod tests {
             "http://127.0.0.2:7600",
             "http://192.168.1.20:7600",
             "http://localhost.example:7600",
-            "http://cn-9.relay.spacering.net",
+            "http://cn-9.relay.codeg.app",
             "http://localhost:0",
             "http://localhost:07600",
             "http://localhost:65536",
@@ -853,8 +881,45 @@ mod tests {
         rejects_with(&debug_rules(), "shellDomain", |c| {
             c.regions[1].shell_domain = "localhost".into()
         });
-        rejects_with(&debug_rules(), "is not under", |c| {
+        rejects_with(&debug_rules(), "url", |c| {
             c.regions[1].nodes[0].url = "https://jp-1.edge.spacering.net".into()
+        });
+        rejects_with(&debug_rules(), "is not under", |c| {
+            c.regions[0].shell_domain = "cn.edge.relay.codeg.app".into();
+            c.regions[1].shell_domain = "jp.edge.relay.codeg.app".into();
+        });
+    }
+
+    #[test]
+    fn relay_and_api_suffixes_apply_to_their_own_fields() {
+        let rules = RegionRules {
+            relay_suffix: ".relay.example".into(),
+            api_suffix: ".api.example".into(),
+            main_api: "https://api.example".into(),
+            allow_loopback_http: false,
+        };
+        let swap = |c: &mut RegionsConfig| {
+            c.regions[0].api = "https://cn.api.example".into();
+            c.regions[1].api = "https://api.example".into();
+            for region in &mut c.regions {
+                region.shell_domain = format!("{}.relay.example", region.id);
+                for node in &mut region.nodes {
+                    node.url = format!("https://{}.relay.example", node.id);
+                }
+            }
+        };
+        accepts_with(&rules, swap);
+        rejects_with(&rules, "api", |c| {
+            swap(c);
+            c.regions[0].api = "https://cn.relay.example".into();
+        });
+        rejects_with(&rules, "url", |c| {
+            swap(c);
+            c.regions[0].nodes[0].url = "https://cn-1.api.example".into();
+        });
+        rejects_with(&rules, "shellDomain", |c| {
+            swap(c);
+            c.regions[0].shell_domain = "cn.api.example".into();
         });
     }
 
@@ -862,7 +927,8 @@ mod tests {
     fn suffix_without_a_leading_dot() {
         // A debug suffix such as `localhost` matches whole labels.
         let rules = RegionRules {
-            suffix: "localhost".into(),
+            relay_suffix: "localhost".into(),
+            api_suffix: "localhost".into(),
             main_api: "http://localhost:8787".into(),
             allow_loopback_http: true,
         };
@@ -923,5 +989,163 @@ mod tests {
         assert_eq!(empty.parent_domain(), None);
         assert_eq!(parent_of("localhost"), None);
         assert_eq!(parent_of("a.b.c"), Some("b.c"));
+    }
+}
+
+// ─── The Host's node order ─────────────────────────────────────────────
+
+/// 2^64, exactly representable as an f64.
+const HRW_TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
+
+/// The order a Host tries the nodes of one region in (§13.2): weighted
+/// rendezvous hashing over its hostId, highest score first. A Device that
+/// learns the Host's region elsewhere (a SpaceRing account's computer list)
+/// dials the nodes in this order, so its first attempt goes to the node the
+/// Host most likely sits on.
+///
+/// ```text
+/// x     = u64be(SHA-256("codeg-relay/hrw\n" + hostId + "\n" + nodeId)[0..8])
+/// u     = (x + 0.5) / 2^64
+/// score = weight / -ln(u)
+/// ```
+///
+/// With equal weights `x` is compared directly (integers: the same order on
+/// every platform, whatever its `ln`); equal scores go to the smaller node
+/// id. This must stay identical to the Host's own ranking
+/// (`src/relay/runtime/srn_nodes.rs`, `node_order`): the tests below pin
+/// the vectors both are checked against.
+pub fn hrw_node_order<'a>(host_id: &str, nodes: &'a [RegionNode]) -> Vec<&'a RegionNode> {
+    let equal_weights = nodes
+        .windows(2)
+        .all(|pair| pair[0].weight == pair[1].weight);
+    let mut ranked: Vec<(&'a RegionNode, u64, f64)> = nodes
+        .iter()
+        .map(|node| {
+            let x = hrw_x(host_id, &node.id);
+            let score = if equal_weights {
+                0.0
+            } else {
+                hrw_score(x, node.weight)
+            };
+            (node, x, score)
+        })
+        .collect();
+    ranked.sort_by(|a, b| {
+        let by_rank = if equal_weights {
+            b.1.cmp(&a.1)
+        } else {
+            b.2.total_cmp(&a.2)
+        };
+        by_rank.then_with(|| a.0.id.cmp(&b.0.id))
+    });
+    ranked.into_iter().map(|(node, _, _)| node).collect()
+}
+
+/// The rendezvous hash of one (host, node) pair.
+fn hrw_x(host_id: &str, node_id: &str) -> u64 {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(crate::consts::HRW_CONTEXT.as_bytes());
+    hasher.update(host_id.as_bytes());
+    hasher.update(b"\n");
+    hasher.update(node_id.as_bytes());
+    let digest = hasher.finalize();
+    let mut first = [0u8; 8];
+    first.copy_from_slice(&digest[..8]);
+    u64::from_be_bytes(first)
+}
+
+/// `weight / -ln(u)`; `-ln(u)` is an Exp(1) draw, so a node wins with a
+/// probability proportional to its weight.
+fn hrw_score(x: u64, weight: u32) -> f64 {
+    let u = (x as f64 + 0.5) / HRW_TWO_POW_64;
+    // For x close to 2^64 the sum rounds up to 2^64 and `u` becomes exactly
+    // 1: clamped so the score stays finite and positive.
+    let d = (-u.ln()).max(f64::MIN_POSITIVE);
+    f64::from(weight) / d
+}
+
+#[cfg(test)]
+mod hrw_tests {
+    use super::*;
+
+    fn node(id: &str, weight: u32) -> RegionNode {
+        RegionNode {
+            id: id.to_string(),
+            url: format!("https://{id}.relay.codeg.app"),
+            weight,
+        }
+    }
+
+    fn ids(order: &[&RegionNode]) -> Vec<String> {
+        order.iter().map(|node| node.id.clone()).collect()
+    }
+
+    // The same vectors the Host's `srn_nodes.rs` pins
+    // (`hash_is_sha256_prefix_big_endian`, `fixed_vectors`): both sides
+    // must order a region alike.
+
+    #[test]
+    fn hash_is_sha256_prefix_big_endian() {
+        // SHA-256("codeg-relay/hrw\nhost-a\nn1") starts with 654af8f00170c0dc.
+        assert_eq!(hrw_x("host-a", "n1"), 0x654a_f8f0_0170_c0dc);
+        assert_eq!(hrw_x("host-a", "n2"), 0x7217_d7a8_1a52_20de);
+        assert_eq!(hrw_x("host-a", "n3"), 0xc748_ae22_3a1d_6d57);
+    }
+
+    #[test]
+    fn fixed_vectors_match_the_host() {
+        // Equal weights: highest x first.
+        let equal = vec![node("n1", 1), node("n2", 1), node("n3", 1)];
+        assert_eq!(ids(&hrw_node_order("host-a", &equal)), ["n3", "n2", "n1"]);
+
+        // u ≈ 0.396 / 0.446 / 0.778 → -ln(u) ≈ 0.927 / 0.808 / 0.251.
+        let heavy_n1 = vec![node("n1", 10), node("n2", 1), node("n3", 1)];
+        assert_eq!(
+            ids(&hrw_node_order("host-a", &heavy_n1)),
+            ["n1", "n3", "n2"]
+        );
+        let heavy_n2 = vec![node("n1", 1), node("n2", 4), node("n3", 1)];
+        assert_eq!(
+            ids(&hrw_node_order("host-a", &heavy_n2)),
+            ["n2", "n3", "n1"]
+        );
+    }
+
+    #[test]
+    fn the_order_ignores_the_input_order() {
+        let list: Vec<RegionNode> = (0..8u32)
+            .map(|i| node(&format!("n{i}"), 1 + i % 3))
+            .collect();
+        let mut reversed = list.clone();
+        reversed.reverse();
+        for host in ["host-a", "host-b", "abcdefghijklmnopqrstuvwxyz"] {
+            assert_eq!(
+                ids(&hrw_node_order(host, &list)),
+                ids(&hrw_node_order(host, &reversed))
+            );
+        }
+    }
+
+    #[test]
+    fn equal_weights_of_any_size_order_by_x() {
+        for weight in [1, 7, 100] {
+            let list = vec![node("n1", weight), node("n2", weight), node("n3", weight)];
+            assert_eq!(ids(&hrw_node_order("host-a", &list)), ["n3", "n2", "n1"]);
+        }
+    }
+
+    #[test]
+    fn the_score_stays_finite_at_the_top_of_the_range() {
+        let top = hrw_score(u64::MAX, 1);
+        assert!(top.is_finite() && top > 0.0);
+        assert!(hrw_score(0, 1) < hrw_score(u64::MAX / 2, 1));
+    }
+
+    #[test]
+    fn empty_and_single_node_orders() {
+        assert!(hrw_node_order("host-a", &[]).is_empty());
+        let one = vec![node("only", 5)];
+        assert_eq!(ids(&hrw_node_order("host-a", &one)), ["only"]);
     }
 }

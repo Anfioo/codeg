@@ -6241,8 +6241,10 @@ const KIMI_SYNTHETIC_TOKEN_ACCESS: &str = "codeg-local-gate";
 /// into the request's output cap (`llm.request.maxTokens = 262144`), which an
 /// OpenAI-compatible server rejects when it is above the model's own output limit.
 /// From 2.2.0 it no longer sets the cap: an `openai` / `openai_responses` block
-/// sends none, and a `kimi` block caps output at this window minus the context in
-/// use. Users on a bigger window raise it in the config panel.
+/// sends none. A `kimi` block capped output at this window minus the context in
+/// use through 2.10.1, and from 2.10.2 sends the whole window
+/// (`max_completion_tokens = 262144`). Users on a bigger window raise it in the
+/// config panel.
 const KIMI_DEFAULT_MAX_CONTEXT_SIZE: i64 = 262_144;
 /// The six native provider `type` values Kimi accepts in `[providers.<name>]`.
 const KIMI_INTERFACE_TYPES: &[&str] = &[
@@ -9600,7 +9602,7 @@ async fn hermes_setup_argvs() -> (Vec<String>, Vec<String>) {
         // Unreachable: Hermes is always an Npx distribution. Fall through to
         // the npx guidance with the same pinned spec so a future match-arm
         // change can't resurrect a stale recipe.
-        _ => "hermes-agent@1.0.4",
+        _ => "hermes-agent@1.0.8",
     };
     (
         hermes_npx_argv(package, &["acp", "--setup"]),
@@ -21645,7 +21647,7 @@ wire_api = "chat"
     // version is also the recorded fallback when detection comes up empty.
     #[test]
     fn hermes_custom_version_spec_keeps_lifecycle_scripts_and_records_its_version() {
-        let spec = build_npm_install_spec("hermes-agent@1.0.4", Some("0.24.0")).unwrap();
+        let spec = build_npm_install_spec("hermes-agent@1.0.8", Some("0.24.0")).unwrap();
         assert_eq!(spec, "hermes-agent@0.24.0");
         assert!(npm_package_requires_scripts(&spec));
         assert!(npm_package_bootstraps_runtime(&spec));
@@ -23501,11 +23503,11 @@ wire_api = "chat"
     fn installs_name_the_packages_whose_scripts_npm_must_run() {
         for (specs, name) in [
             (
-                &["hermes-agent@1.0.4", "hermes-agent@0.24.0", "hermes-agent"][..],
+                &["hermes-agent@1.0.8", "hermes-agent@0.24.0", "hermes-agent"][..],
                 "hermes-agent",
             ),
             (
-                &["@xai-official/grok@1.0.112", "@xai-official/grok"][..],
+                &["@xai-official/grok@1.0.116", "@xai-official/grok"][..],
                 "@xai-official/grok",
             ),
         ] {
@@ -23523,23 +23525,23 @@ wire_api = "chat"
         // Every other agent keeps the user's own script policy, and so does a
         // package whose name only starts like one of those.
         for spec in [
-            "cline@3.0.76",
+            "cline@3.0.77",
             "@xai-official/grok-darwin-arm64@1.0.77",
             "hermes-agent-npm@1.0.0",
         ] {
             assert!(npm_run_scripts_args(spec).is_empty(), "{spec}");
         }
         // Grok's postinstall downloads nothing and leaves no runtime to check.
-        assert!(!npm_package_bootstraps_runtime("@xai-official/grok@1.0.112"));
+        assert!(!npm_package_bootstraps_runtime("@xai-official/grok@1.0.116"));
         assert_eq!(
-            hermes_npx_argv("hermes-agent@1.0.4", &["acp", "--setup"]),
+            hermes_npx_argv("hermes-agent@1.0.8", &["acp", "--setup"]),
             [
                 "npx",
                 "-y",
                 "--ignore-scripts=false",
                 "--allow-scripts=hermes-agent",
                 "--package",
-                "hermes-agent@1.0.4",
+                "hermes-agent@1.0.8",
                 "hermes",
                 "acp",
                 "--setup",
@@ -23566,7 +23568,7 @@ wire_api = "chat"
                     .expect("npx recipe must pin via --package");
                 assert_eq!(
                     argv.get(pkg_idx + 1).map(String::as_str),
-                    Some("hermes-agent@1.0.4")
+                    Some("hermes-agent@1.0.8")
                 );
                 assert_eq!(argv.get(pkg_idx + 2).map(String::as_str), Some("hermes"));
             } else {
@@ -24194,7 +24196,7 @@ model = "gpt"
             )
         };
 
-        let annotated = annotate_npm_bootstrap_failure("hermes-agent@1.0.4", download());
+        let annotated = annotate_npm_bootstrap_failure("hermes-agent@1.0.8", download());
         let text = annotated.to_string();
         assert!(text.contains("fetch failed"), "keeps the original error");
         assert!(text.contains("HTTP(S)_PROXY"), "adds the proxy hint");
@@ -24204,7 +24206,7 @@ model = "gpt"
         // whose postinstall codeg also runs but which downloads nothing.
         for other in [
             "@zed-industries/claude-code-acp",
-            "@xai-official/grok@1.0.112",
+            "@xai-official/grok@1.0.116",
         ] {
             let other = annotate_npm_bootstrap_failure(other, download());
             assert!(!other.to_string().contains("HTTP(S)_PROXY"));
@@ -24212,7 +24214,7 @@ model = "gpt"
 
         // A hermes failure that isn't a download stays untouched.
         let permissions = annotate_npm_bootstrap_failure(
-            "hermes-agent@1.0.4",
+            "hermes-agent@1.0.8",
             AcpError::Protocol("failed to install npm package globally: EACCES".to_string()),
         );
         assert!(!permissions.to_string().contains("HTTP(S)_PROXY"));

@@ -1,21 +1,28 @@
 import { describe, expect, it } from "vitest"
 
 import type {
+  DirectDevice,
   RelayDevice,
   RelayLinkStatus,
   RelayStatus,
 } from "@/lib/remote-access/types"
 import { srnRegionStatus } from "@/lib/remote-access/testing"
+import enMessages from "@/i18n/messages/en.json"
 
 import {
   deviceKind,
   deviceQuotaNote,
+  pairDeviceGroups,
   linkStateText,
   linkTone,
   onlineRelayLinks,
   ownRelayProblemOf,
   relayCommandErrorMessage,
   hostOf,
+  knownRelayCommandErrorMessage,
+  RELAY_COMMAND_ERROR_CODES,
+  RELAY_ERROR_CODES,
+  srnEnableErrorMessage,
   srnAccountText,
   srnIssueOf,
 } from "./relay-text"
@@ -47,6 +54,7 @@ function status(links: RelayLinkStatus[], enabled = true): RelayStatus {
     srn: { signedIn: true, needsScope: false, displayName: null },
     links,
     maxOwnRelays: 5,
+    clockSkewSecs: null,
     onlineDevices: 0,
     pairing: null,
     srnRegion: srnRegionStatus(),
@@ -65,10 +73,81 @@ describe("relay-text", () => {
   it("translates a relay error code, and passes anything else through", () => {
     const limit = { code: "c", message: "m", detail: "srn_host_limit" }
     expect(relayCommandErrorMessage(limit, t)).toBe(
-      "relay.linkError.srn_host_limit"
+      "relay.commandError.srn_host_limit"
     )
     const other = relayCommandErrorMessage(new Error("boom"), t)
     expect(other).toBe('errors.generic:{"message":"boom"}')
+  })
+
+  it("has words for every code in every group that uses it", () => {
+    const { linkError, commandError, enableError } =
+      enMessages.RemoteAccessSettings.relay
+    for (const code of RELAY_ERROR_CODES) {
+      expect(code in linkError).toBe(true)
+      expect(code in commandError).toBe(true)
+      expect(code in enableError).toBe(true)
+    }
+    for (const code of RELAY_COMMAND_ERROR_CODES) {
+      expect(code in commandError).toBe(true)
+    }
+  })
+
+  it("says a relay identity that can't be read, retrying", () => {
+    const locked = link({
+      state: "error",
+      error: { code: "identity_unavailable", message: "keychain locked" },
+    })
+    expect(linkTone(locked)).toBe("error")
+    expect(linkStateText(locked, t)).toBe(
+      "relay.linkError.identity_unavailable"
+    )
+  })
+
+  it("leaves an unknown failure to the caller's own words", () => {
+    expect(knownRelayCommandErrorMessage(new Error("boom"), t)).toBe(null)
+    const busy = { code: "c", message: "m", detail: "relay_unavailable" }
+    expect(knownRelayCommandErrorMessage(busy, t)).toBe(
+      "relay.commandError.relay_unavailable"
+    )
+  })
+
+  it("translates the command-only codes and a thing no longer there", () => {
+    for (const detail of [
+      "srn_region_unknown",
+      "srn_region_retired",
+      "relay_unavailable",
+      "shared_token_required",
+    ]) {
+      const error = { code: "invalid_input", message: "m", detail }
+      expect(relayCommandErrorMessage(error, t)).toBe(
+        `relay.commandError.${detail}`
+      )
+    }
+    const gone = { code: "not_found", message: "relay device 3" }
+    expect(relayCommandErrorMessage(gone, t)).toBe(
+      "relay.commandError.not_found"
+    )
+  })
+
+  /** A failed turn-on is not a link that is retrying. */
+  it("says a failed turn-on of SpaceRing as such", () => {
+    const unreachable = {
+      code: "network_error",
+      message: "m",
+      detail: "unreachable",
+    }
+    expect(srnEnableErrorMessage(unreachable, t)).toBe(
+      "relay.enableError.unreachable"
+    )
+    const other = { code: "c", message: "m", detail: "other" }
+    expect(srnEnableErrorMessage(other, t)).toBe("relay.enableError.other")
+    const region = { code: "c", message: "m", detail: "srn_region_retired" }
+    expect(srnEnableErrorMessage(region, t)).toBe(
+      "relay.commandError.srn_region_retired"
+    )
+    expect(srnEnableErrorMessage(new Error("boom"), t)).toBe(
+      'errors.generic:{"message":"boom"}'
+    )
   })
 
   it("tones and words a link by its state", () => {
@@ -127,6 +206,49 @@ describe("relay-text", () => {
     expect(deviceQuotaNote(unlimited, status([]), t)).toBe(null)
     expect(deviceKind(device.userAgent)).toBe("phone")
     expect(deviceKind("Mozilla/5.0 (Windows NT 10.0)")).toBe("computer")
+    expect(deviceKind("CodegMobile/0.1.0 (iOS 18.2; iPhone17,3)")).toBe("ios")
+    expect(deviceKind("CodegMobile/0.1.0 (iPadOS 18.2; iPad16,3)")).toBe("ios")
+    expect(deviceKind("CodegMobile/0.1.0 (Android 16; Pixel 10)")).toBe(
+      "android"
+    )
+    // Only the app's own UA names the platform; a browser stays a phone.
+    expect(deviceKind("Mozilla/5.0 (Linux; Android 16)")).toBe("phone")
+  })
+
+  it("shows a phone with both routes as one row", () => {
+    const relay = (id: number, group?: string): RelayDevice => ({
+      id,
+      name: `relay ${id}`,
+      userAgent: "CodegMobile/0.1.0 (iOS 18.2; iPhone17,3)",
+      pairedAt: 0,
+      lastSeenAt: 0,
+      online: false,
+      viaRelayId: null,
+      lastRelayId: null,
+      excludedFrom: [],
+      push: false,
+      group,
+    })
+    const direct = (id: number, group?: string): DirectDevice => ({
+      id,
+      name: `direct ${id}`,
+      userAgent: "CodegMobile/0.1.0 (iOS 18.2; iPhone17,3)",
+      createdAt: 0,
+      lastSeenAt: 0,
+      online: false,
+      current: false,
+      group,
+    })
+    const rows = pairDeviceGroups(
+      [relay(1, "g1"), relay(2), relay(3, "g3")],
+      [direct(10, "g1"), direct(11), direct(12, "other")]
+    )
+    expect(rows.relay.map((row) => [row.relay.id, row.direct?.id])).toEqual([
+      [1, 10],
+      [2, undefined],
+      [3, undefined],
+    ])
+    expect(rows.direct.map((device) => device.id)).toEqual([11, 12])
   })
 
   it("words the account with the parts it has", () => {

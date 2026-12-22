@@ -20,6 +20,8 @@ import {
   type ComposerInjectContent,
 } from "@/components/chat/message-input"
 import { MessageQueueDisplay } from "@/components/chat/message-queue-display"
+import { useMobileUi } from "@/contexts/mobile-ui-context"
+import { CHAT_DOCK_PX } from "@/lib/chat-content-width"
 import { cn } from "@/lib/utils"
 
 interface ChatInputProps {
@@ -107,10 +109,6 @@ interface ChatInputProps {
   /** Drop the input's own horizontal padding when an ancestor already supplies
    *  the gutter (the welcome column wraps this in its own `px-4`). */
   flush?: boolean
-  /** Use a taller minimum height for the composer. Set for the welcome
-   *  (new-conversation) composer, which sits in a roomy empty state; active and
-   *  historical conversations keep the compact default. */
-  tall?: boolean
 }
 
 export const ChatInput = memo(function ChatInput({
@@ -160,9 +158,9 @@ export const ChatInput = memo(function ChatInput({
   onInjectConsumed,
   conversationId,
   flush = false,
-  tall = false,
 }: ChatInputProps) {
   const t = useTranslations("Folder.chat.chatInput")
+  const phone = useMobileUi()
   const isConnected = status === "connected"
   const isPrompting = status === "prompting"
   const isConnecting = status === "connecting"
@@ -188,7 +186,7 @@ export const ChatInput = memo(function ChatInput({
   // px-4 gutter.
   return (
     <div
-      className={cn("pt-0", flush ? "pb-1" : "px-4 pb-1")}
+      className={cn("pt-0", flush ? "pb-1" : cn("pb-1", CHAT_DOCK_PX))}
       onContextMenu={(event) => event.stopPropagation()}
       // Touch and pen open a context menu from a LONG PRESS, which Radix arms on
       // pointerdown — and the whole conversation panel (composer included) sits
@@ -265,13 +263,11 @@ export const ChatInput = memo(function ChatInput({
             ? t("connecting")
             : isPrompting
               ? t("agentResponding", { agent: agentName ?? "Agent" })
-              : t("sendMessage")
+              : // A phone's one line has no room for the hints.
+                phone
+                ? t("askAnything")
+                : t("sendMessage")
         }
-        // The floor goes through `tall`, not through a `min-h-*` here: the box
-        // and its editable area carry two halves of the same number, and only
-        // MessageInput knows the action row that divides them.
-        tall={tall}
-        className="max-h-60"
       />
     </div>
   )

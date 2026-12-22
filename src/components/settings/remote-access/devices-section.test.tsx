@@ -71,7 +71,7 @@ const onAdd = vi.fn()
 
 function mount(
   props: {
-    devices?: RelayDevice[]
+    devices?: RelayDevice[] | null
     directDevices?: DirectDevice[] | null
     served?: boolean
     canAdd?: boolean
@@ -81,7 +81,7 @@ function mount(
     <NextIntlClientProvider locale="en" messages={enMessages}>
       <DevicesSection
         relayStatus={undefined}
-        devices={props.devices ?? []}
+        devices={"devices" in props ? props.devices : []}
         refreshDevices={refreshDevices}
         directDevices={props.directDevices}
         refreshDirectDevices={refreshDirect}
@@ -189,6 +189,27 @@ describe("DevicesSection", () => {
     expect(
       screen.getByText("Couldn't read the direct-access devices.")
     ).toBeInTheDocument()
+    // Not "none": the list is not known.
+    expect(screen.queryByText("No devices yet")).not.toBeInTheDocument()
+  })
+
+  it("says when the paired devices could not be read", () => {
+    mount({ devices: null, directDevices: [] })
+    expect(
+      screen.getByText("Couldn't read the devices paired by QR code.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("No devices yet")).not.toBeInTheDocument()
+  })
+
+  it("does not say there are none while the lists are being read", () => {
+    const view = mount({ devices: undefined, directDevices: [] })
+    expect(screen.getByRole("status")).toHaveTextContent("Loading devices…")
+    expect(screen.queryByText("No devices yet")).not.toBeInTheDocument()
+    view.unmount()
+
+    mount({ devices: [] })
+    expect(screen.getByRole("status")).toHaveTextContent("Loading devices…")
+    expect(screen.queryByText("No devices yet")).not.toBeInTheDocument()
   })
 
   it("removes one browser after asking", async () => {
@@ -214,6 +235,34 @@ describe("DevicesSection", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }))
     await waitFor(() => expect(api.removeRelayDevice).toHaveBeenCalledWith(7))
     await waitFor(() => expect(refreshDevices).toHaveBeenCalled())
+  })
+
+  it("shows a phone with both routes as one row and removes both", async () => {
+    mount({
+      devices: [paired({ group: "g1", online: true })],
+      directDevices: [
+        direct({ id: 4, name: "iPhone direct", group: "g1" }),
+        OFFICE,
+      ],
+    })
+
+    expect(screen.getByText("2 · 1 online")).toBeInTheDocument()
+    expect(screen.queryByText("iPhone direct")).not.toBeInTheDocument()
+    const row = screen.getByText("iPhone · Safari").parentElement
+    expect(row).toHaveTextContent("QR paired")
+    expect(row).toHaveTextContent("Direct access")
+
+    await pick("iPhone · Safari", "Remove")
+    const dialog = await screen.findByRole("alertdialog")
+    expect(dialog).toHaveTextContent(
+      enMessages.RemoteAccessSettings.dialogs.removeDevice.descriptionBoth
+    )
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }))
+    await waitFor(() => expect(api.removeRelayDevice).toHaveBeenCalledWith(7))
+    // The computer removed the direct-access half too; both lists reload.
+    await waitFor(() => expect(refreshDevices).toHaveBeenCalled())
+    await waitFor(() => expect(refreshDirect).toHaveBeenCalled())
+    expect(api.removeDirectDevice).not.toHaveBeenCalled()
   })
 
   it("removes all browsers after asking", async () => {

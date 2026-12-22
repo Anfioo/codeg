@@ -22,6 +22,8 @@ const relayApi = vi.hoisted(() => ({
   setSrnRegion: vi.fn<(regionId: string) => Promise<unknown>>(),
   refreshSrnRegions: vi.fn<() => Promise<unknown>>(),
   measureSrnRegions: vi.fn<() => Promise<unknown>>(),
+  getSrnAccountAutoApprove: vi.fn<() => Promise<boolean>>(),
+  setSrnAccountAutoApprove: vi.fn<(enabled: boolean) => Promise<boolean>>(),
   addOwnRelay: vi.fn<(p: unknown) => Promise<unknown>>(),
   updateOwnRelay: vi.fn<(p: unknown) => Promise<unknown>>(),
   removeOwnRelay: vi.fn<(id: string) => Promise<void>>(),
@@ -65,7 +67,7 @@ function srnLink(overrides: Partial<RelayLinkStatus> = {}): RelayLinkStatus {
     id: "srn",
     kind: "srn",
     name: "SpaceRing",
-    url: "https://cn-2.relay.spacering.net",
+    url: "https://cn-2.relay.codeg.app",
     enabled: true,
     state: "online",
     error: null,
@@ -87,6 +89,7 @@ function relay(
     srn: { signedIn: true, needsScope: false, displayName: "xggz" },
     links: [srnLink(link)],
     maxOwnRelays: 5,
+    clockSkewSecs: null,
     onlineDevices: 0,
     pairing: null,
     srnRegion: srnRegionStatus({
@@ -160,6 +163,7 @@ beforeEach(() => {
   relayApi.setRelaySrnEnabled.mockResolvedValue(undefined)
   relayApi.refreshSrnRegions.mockResolvedValue(relay())
   relayApi.measureSrnRegions.mockResolvedValue(relay())
+  relayApi.getSrnAccountAutoApprove.mockResolvedValue(false)
 })
 
 afterEach(() => {

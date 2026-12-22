@@ -31,6 +31,25 @@ pub struct RelayRegisterRequest {
     pub sig: String,
 }
 
+/// `POST /api/client/v1/relay/token`'s body. `noise_pk` and `noise_sig` are
+/// this host's Noise static key and its binding to the host's Ed25519
+/// identity (the `noiseSig` of protocol §9.2, over
+/// `"codeg-relay/noise\n" || noise_pk`): SpaceRing checks the signature
+/// against the registered `host_pk` and lists both to the account's mobile
+/// apps, which pair with this host through the relay from that list.
+/// `region` is the selected relay region's id, left out when none is
+/// selected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RelayTokenRequest {
+    pub host_id: String,
+    /// The host's X25519 public key, base64url without padding.
+    pub noise_pk: String,
+    /// Base64url without padding.
+    pub noise_sig: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+}
+
 /// What a registration did on SpaceRing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -115,8 +134,12 @@ pub enum RelayApiError {
     /// No answer: offline, DNS, TLS, refused, timed out.
     #[error("SpaceRing could not be reached: {0}")]
     Network(String),
-    /// Anything else: a pause SpaceRing asked for, another status, an
-    /// answer that could not be used. Codeg's own description.
+    /// SpaceRing asked for a pause (429): no retry before `seconds` (its
+    /// `Retry-After`, or a default when it named none).
+    #[error("SpaceRing asked to wait {seconds} s")]
+    RateLimited { seconds: u64 },
+    /// Anything else: another status, an answer that could not be used.
+    /// Codeg's own description.
     #[error("{0}")]
     Other(String),
 }
@@ -128,9 +151,7 @@ impl RelayApiError {
         match error {
             SrnError::Unauthorized => Self::SignedOut,
             SrnError::Network(detail) => Self::Network(detail),
-            SrnError::RateLimited { seconds } => {
-                Self::Other(format!("SpaceRing asked to wait {seconds} s"))
-            }
+            SrnError::RateLimited { seconds } => Self::RateLimited { seconds },
             SrnError::Status { status, error } => match error.as_deref() {
                 Some("insufficient_scope") => Self::InsufficientScope,
                 Some("host_taken") => Self::HostTaken,
@@ -202,10 +223,9 @@ mod tests {
             RelayApiError::from_srn(status(503, None)),
             RelayApiError::Other(text) if text.contains("503")
         ));
-        assert!(matches!(
-            RelayApiError::from_srn(SrnError::RateLimited { seconds: 30 }),
-            RelayApiError::Other(text) if text.contains("30")
-        ));
+        let paused = RelayApiError::from_srn(SrnError::RateLimited { seconds: 30 });
+        assert_eq!(paused, RelayApiError::RateLimited { seconds: 30 });
+        assert!(paused.to_string().contains("30"));
     }
 
     #[test]
