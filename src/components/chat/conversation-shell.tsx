@@ -25,6 +25,7 @@ import type {
   ClaudeApiRetryState,
 } from "@/contexts/acp-connections-context"
 import type { QueuedMessage } from "@/hooks/use-message-queue"
+import type { ComposerAgentPicker } from "@/components/chat/settings-agent-rail"
 import { ChatInput } from "@/components/chat/chat-input"
 import { ChatWidthHandles } from "@/components/chat/chat-width-handles"
 import { CHAT_DOCK_PX, chatGutterStyle } from "@/lib/chat-content-width"
@@ -95,6 +96,8 @@ interface ConversationShellProps {
   onModeChange?: (modeId: string) => void
   onConfigOptionChange?: (configId: string, valueId: string) => void
   agentType?: AgentType | null
+  /** Pass-through: see `MessageInput.agentPicker`. */
+  agentPicker?: ComposerAgentPicker | null
   availableCommands?: AvailableCommandInfo[] | null
   /** The prompt the agent predicts the user will send next; the empty
    *  composer offers it (see `MessageInput.promptSuggestion`). */
@@ -208,6 +211,7 @@ export function ConversationShell({
   onModeChange,
   onConfigOptionChange,
   agentType,
+  agentPicker,
   availableCommands,
   promptSuggestion,
   attachmentTabId,
@@ -243,9 +247,15 @@ export function ConversationShell({
 }: ConversationShellProps) {
   return (
     // The gutter keeps the chat column (transcript and composer alike) off
-    // the window edge, so its width handles stay grabbable at any width.
+    // the window edge, so its width handles stay grabbable at any width. It
+    // comes with the `chat-shell` container: a narrow one drops the column's
+    // own padding for the gutter (`CHAT_DOCK_PX`, `THREAD_ROW`), which without
+    // a gutter (the phone UI, a canvas card) would leave no margin at all.
     <div
-      className="@container/chat-shell relative flex h-full min-h-0 flex-col"
+      className={cn(
+        "relative flex h-full min-h-0 flex-col",
+        resizableWidth && "@container/chat-shell"
+      )}
       style={resizableWidth ? chatGutterStyle : undefined}
     >
       {topBanner}
@@ -344,6 +354,7 @@ export function ConversationShell({
               onModeChange={onModeChange}
               onConfigOptionChange={onConfigOptionChange}
               agentType={agentType}
+              agentPicker={agentPicker}
               availableCommands={availableCommands}
               promptSuggestion={promptSuggestion}
               attachmentTabId={attachmentTabId}

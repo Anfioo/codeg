@@ -57,7 +57,9 @@ const handlers = new Map<string, Set<(payload: unknown) => void>>()
 function emit(event: string, payload: unknown = null) {
   for (const handler of handlers.get(event) ?? []) handler(payload)
 }
+const openUrl = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock("@/lib/platform", () => ({
+  openUrl,
   subscribe: vi.fn((event: string, handler: (payload: unknown) => void) => {
     const set = handlers.get(event) ?? new Set()
     set.add(handler)
@@ -283,13 +285,31 @@ describe("ConnectDeviceDialog", () => {
     expect(screen.getByText("Waiting for a scan…")).toBeInTheDocument()
     expect(screen.getByText("New code in 5:00")).toBeInTheDocument()
     // The first step is the one under way.
-    expect(screen.getByText("Scan the QR code").closest("li")).toHaveAttribute(
-      "aria-current",
-      "step"
-    )
+    expect(
+      screen.getByText("Scan with the Codeg app").closest("li")
+    ).toHaveAttribute("aria-current", "step")
     // One relay: nothing to choose.
     expect(screen.queryByRole("combobox")).toBeNull()
     expect(screen.getByRole("button", { name: "Copy link" })).toBeVisible()
+  })
+
+  it("offers the app for both phone systems, whichever tab shows", async () => {
+    const user = userEvent.setup()
+    mount()
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
+    await user.click(
+      screen.getByRole("button", { name: "Download for iPhone / iPad" })
+    )
+    expect(openUrl).toHaveBeenLastCalledWith(
+      "https://apps.apple.com/app/codeg-client/id6785199071"
+    )
+    await user.click(screen.getByRole("tab", { name: "Direct access" }))
+    await user.click(
+      screen.getByRole("button", { name: "Download for Android" })
+    )
+    expect(openUrl).toHaveBeenLastCalledWith(
+      "https://github.com/spacering-net/codeg/releases?q=mobile-v2&expanded=true"
+    )
   })
 
   it("lets go of pairing when closed, under the holder it started with", async () => {
@@ -346,6 +366,9 @@ describe("ConnectDeviceDialog", () => {
     await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
     const holder = relayApi.startRelayPairing.mock.calls[0][0]
 
+    // The dialog notes the code it shows in a passive effect: flush it, or the
+    // renewal can still go out without one.
+    await act(async () => {})
     await act(async () => {
       vi.advanceTimersByTime(120_000)
     })
@@ -411,6 +434,10 @@ describe("ConnectDeviceDialog", () => {
     relayApi.startRelayPairing.mockResolvedValue(pairing())
     mount()
     await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
+    // The countdown's ticker starts in a passive effect that may still be
+    // pending once the code shows: flush it before moving the clock, or the
+    // advance runs with nothing ticking.
+    await act(async () => {})
 
     await act(async () => {
       vi.advanceTimersByTime(65_000)
@@ -505,6 +532,23 @@ describe("ConnectDeviceDialog", () => {
 
   /** Relay access is on whenever some relay is switched on, which is done in
    *  Settings. */
+  it("offers the app under the code, and with no code to show", async () => {
+    const name = "Download for Android"
+    const view = mount()
+    await waitFor(() => expect(qrValue()).toBe(shown(LINK)))
+    const button = screen.getByRole("button", { name })
+    expect(
+      screen.getByTestId("qr").compareDocumentPosition(button) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    view.unmount()
+
+    relayApi.getRelayStatus.mockResolvedValue(relayStatus({ enabled: false }))
+    mount()
+    await screen.findByText("Relay access is off")
+    expect(screen.getAllByRole("button", { name })).toHaveLength(1)
+  })
+
   it("says relay access is off, and points to Settings", async () => {
     relayApi.getRelayStatus.mockResolvedValue(relayStatus({ enabled: false }))
     mount()
@@ -741,6 +785,9 @@ describe("ConnectDeviceDialog", () => {
       const view = mount()
       await waitFor(() => expect(qrValue()).toContain("codeg.app/add"))
       const holder = relayApi.startDirectPairing.mock.calls[0][0]
+      // The code shown is noted in a passive effect: flush it, or the renewal
+      // can still go out without one.
+      await act(async () => {})
       await act(async () => {
         vi.advanceTimersByTime(120_000)
       })
@@ -781,6 +828,8 @@ describe("ConnectDeviceDialog", () => {
         null,
         { authToken: "shared-secret" }
       )
+      // As above: the code shown is noted in a passive effect.
+      await act(async () => {})
       await act(async () => {
         vi.advanceTimersByTime(120_000)
       })
@@ -939,6 +988,14 @@ describe("ConnectDeviceDialog", () => {
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
       expect(onOpenChange).not.toHaveBeenCalled()
       expect(screen.getByText(ASK)).toBeInTheDocument()
+    })
+
+    it("puts the app downloads away while it asks", async () => {
+      mount()
+      const name = "Download for Android"
+      expect(await screen.findByRole("button", { name })).toBeInTheDocument()
+      await ask()
+      expect(screen.queryByRole("button", { name })).toBeNull()
     })
 
     it("goes back to waiting after Deny", async () => {

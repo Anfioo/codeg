@@ -1174,7 +1174,9 @@
       "gcpLocationLabel": "GCP location",
       "missingGeminiApiKey": "Enter a Gemini API key, or pick a different authentication method — sessions will fail to start without it.",
       "missingAgentPlatformConfig": "Enter an API key, or both a project and a location — sessions will fail to start without one of the two.",
-      "settingsFileHint": "Antigravity CLI 자체 설정 파일입니다(읽기 전용 참고용 — codeg가 이 파일을 덮어쓰지 않습니다).",
+      "settingsFileHint": "Antigravity CLI 자체 설정 파일입니다. codeg는 AI 크레딧 설정만 기록합니다.",
+      "aiCreditsLabel": "AI 크레딧 사용",
+      "aiCreditsHint": "요금제 할당량을 다 쓰면 계정에 있는 AI 크레딧으로 계속합니다. 크레딧이 소모됩니다. Google AI Pro, Ultra 개인 요금제에 해당합니다. 터미널의 `agy`도 같은 설정을 사용합니다.",
       "save": "Save",
       "permissionsTitle": "권한",
       "permissionModeLabel": "권한 모드",
@@ -1274,7 +1276,7 @@
       "suppressUnstableFeaturesWarningAria": "Codex 개발 중 기능 경고 숨기기",
       "suppressUnstableFeaturesWarningHint": "연결 시 \"Under-development features enabled\" 알림을 숨깁니다.",
       "sandboxGroupTitle": "샌드박스 및 승인",
-      "sandboxGroupHint": "전역 ~/.codex/config.toml의 스레드 기본값으로, codex CLI·IDE와 공유됩니다. 일반 프롬프트는 입력창 프리셋을 따르며, codex-acp 2.16.1부터는 그중 \"Workspace access\"와 \"Auto review\"는 여기서 정한 추가 쓰기 가능 폴더와 네트워크 접근을 그대로 씁니다. 세션을 다시 시작하면 적용.",
+      "sandboxGroupHint": "전역 ~/.codex/config.toml의 스레드 기본값으로, codex CLI·IDE와 공유됩니다. 일반 프롬프트(codex-acp 2.17.0부터는 /goal도)는 입력창 프리셋을 따르며, 2.16.1부터는 그중 \"Workspace access\"와 \"Auto review\"는 여기서 정한 추가 쓰기 가능 폴더와 네트워크 접근을 그대로 씁니다. 세션을 다시 시작하면 적용.",
       "sandboxShadowedWarning": "config.toml에 default_permissions가 있어 codex가 그 권한 프로필을 쓰고 sandbox_mode를 무시합니다. 아래 설정을 쓰려면 default_permissions를 삭제하세요.",
       "sandboxPermissionsTableWarning": "config.toml에 [permissions] 프로필은 있지만 default_permissions가 없어 codex가 시작되지 않습니다. 아래 원본 편집기에서 default_permissions를 지정하세요.",
       "approvalPolicyLabel": "승인 정책",
@@ -3345,6 +3347,7 @@
     "gitChangesTab": {
       "workspace": "작업 공간",
       "noChanges": "로컬 변경 사항이 없습니다",
+      "noChangesHint": "작업 트리가 깨끗합니다. 변경된 파일은 여기에 표시됩니다",
       "notAGitRepoTitle": "Git 저장소가 아닙니다",
       "notAGitRepoHint": "위의 브랜치 메뉴에서 Git을 초기화하거나 기존 저장소를 여세요.",
       "trackedChanges": "추적된 변경 ({count})",
@@ -3732,11 +3735,11 @@
       "chatInput": {
         "connecting": "연결 중...",
         "agentResponding": "{agent} 응답 중...",
-        "sendMessage": "/ 를 입력해 명령어 또는 스킬 호출 · @ 파일, 에이전트 등 멘션",
+        "sendMessage": "/ 로 명령어 호출, @ 로 에이전트, 파일 등 멘션",
         "askAnything": "무엇이든 물어보세요"
       },
       "messageInput": {
-        "askAnything": "/ 를 입력해 명령어 또는 스킬 호출 · @ 파일, 에이전트 등 멘션",
+        "askAnything": "/ 로 명령어 호출, @ 로 에이전트, 파일 등 멘션",
         "removeAttachmentAria": "{name} 제거",
         "attachFiles": "파일 첨부",
         "addActions": "추가",
@@ -3762,11 +3765,13 @@
         "toggleOn": "켬",
         "toggleOff": "끔",
         "agentSettings": "에이전트 설정",
+        "agentList": "에이전트 목록",
+        "agentLocked": "기존 대화에서는 에이전트를 전환할 수 없습니다",
+        "noAgentSettings": "조정할 설정이 없습니다",
         "searchModel": "모델 검색...",
         "searchModelAria": "모델 검색",
         "modelListLabel": "모델",
         "recommendedBadge": "권장",
-        "recommendedValue": "권장: {value}",
         "effortRange": "추론 강도: {range}",
         "searchOptions": "옵션 검색...",
         "searchOptionsAria": "옵션 검색",
@@ -3830,7 +3835,7 @@
         "agentAdapterNotInstalled": "{agent}의 ACP 어댑터가 설치되지 않았습니다(사용 중인 CLI와는 별개) · 클릭하여 Agents 설정에서 설치하세요"
       },
       "welcomePanel": {
-        "greeting": "오늘은 <highlight>무엇을</highlight> 해볼까요?",
+        "greeting": "<highlight>무엇을</highlight> 해볼까요?",
         "tips": {
           "tileTabs": "대화 탭을 우클릭하고 '바둑판 표시'를 선택하면 여러 세션을 나란히 비교할 수 있습니다",
           "pinTab": "대화 탭을 더블클릭하면 고정되어 새로 열린 세션이 자동으로 대체하지 않습니다",
@@ -3893,6 +3898,8 @@
       },
       "agentSelector": {
         "noEnabledAgents": "활성화된 에이전트가 없습니다",
+        "noEnabledAgentsHint": "에이전트를 활성화하면 대화를 시작할 수 있습니다.",
+        "noAgent": "에이전트 없음",
         "openAgentsSettings": "에이전트 설정 열기",
         "notInstalled": "설치되지 않음",
         "moreAgents": "에이전트 더 보기 ({count})"
@@ -5030,7 +5037,9 @@
     "spaceRing": "SpaceRing",
     "connect": {
       "title": "기기 추가",
-      "description": "휴대폰으로 스캔하거나 다른 컴퓨터의 브라우저에서 열면, 그 기기에서 이 컴퓨터의 Codeg를 사용할 수 있습니다.",
+      "description": "휴대폰의 Codeg 앱으로 스캔하거나 다른 컴퓨터의 브라우저에서 열면, 그 기기에서 이 컴퓨터의 Codeg를 사용할 수 있습니다.",
+      "appTitle": "Codeg 앱 다운로드",
+      "appDownload": "{platform}용 다운로드",
       "tabRelay": "모든 네트워크 · 스캔해서 페어링",
       "tabDirect": "직접 액세스",
       "loading": "불러오는 중…",
@@ -5054,8 +5063,8 @@
       "relayNoneOnlineDetail": "켜 둔 릴레이가 아직 연결되지 않았습니다. 연결되면 여기에 QR 코드가 표시됩니다.",
       "relaySteps": {
         "scan": {
-          "title": "QR 코드 스캔",
-          "detail": "휴대폰 카메라로 스캔하면 브라우저에서 Codeg가 열립니다"
+          "title": "Codeg 앱으로 스캔",
+          "detail": "앱이 없다면 휴대폰 카메라로 스캔해 브라우저에서 열 수도 있습니다"
         },
         "verify": {
           "title": "숫자 확인",
@@ -5072,7 +5081,7 @@
       "relayChooser": "QR 코드가 거치는 릴레이",
       "via": "{relay} 경유",
       "directOffTitle": "직접 액세스가 꺼져 있습니다",
-      "directOffDetail": "켜면 같은 네트워크의 기기가 브라우저로 이 컴퓨터의 Codeg를 열 수 있습니다.",
+      "directOffDetail": "켜면 같은 네트워크의 기기가 Codeg 앱이나 브라우저로 이 컴퓨터의 Codeg를 열 수 있습니다.",
       "turnOn": "켜기",
       "confirmStartTitle": "Codeg를 로컬 네트워크에 공개할까요?",
       "confirmStartDescription": "직접 액세스가 {address}에서 수신 대기합니다. 같은 네트워크의 모든 기기가 액세스 토큰으로 Codeg(터미널과 에이전트 포함)에 연결할 수 있습니다.",
@@ -7874,6 +7883,14 @@
     "title": "리포지토리 패널",
     "pickFolder": "프로젝트 폴더 선택",
     "noRemote": "이 폴더에는 인식 가능한 원격 저장소(origin)가 없습니다",
+    "noRemoteTitle": "코드 호스팅 원격 저장소 없음",
+    "unsupportedHostTitle": "지원하지 않는 코드 호스팅",
+    "emptyOpenIssues": "열린 이슈가 없습니다",
+    "emptyOpenPrs": "열린 풀 리퀘스트가 없습니다",
+    "emptyOpenMrs": "열린 병합 요청이 없습니다",
+    "emptyOpenIssuesHint": "새 이슈를 만들거나 '전체'에서 닫힌 이슈를 확인하세요",
+    "emptyOpenChangesHint": "닫히거나 병합된 항목은 '전체'에서 확인할 수 있습니다",
+    "showAllStates": "전체 보기",
     "errors": {
       "noAccount": "{host}에 대한 {provider} 계정이 설정되지 않았습니다. 설정 → 버전 관리에서 추가하면 이 저장소를 불러올 수 있습니다.",
       "unsupportedHost": "리포지토리 패널은 GitHub, GitLab, Gitea, CNB만 지원하며, {host}는 그중 어느 쪽으로도 인식되지 않습니다. 자체 호스팅 GitHub Enterprise, GitLab, Gitea, Forgejo 또는 CNB 인스턴스라면 설정 → 버전 관리에서 계정을 추가하세요.",

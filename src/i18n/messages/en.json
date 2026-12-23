@@ -1174,7 +1174,9 @@
       "gcpLocationLabel": "GCP location",
       "missingGeminiApiKey": "Enter a Gemini API key, or pick a different authentication method — sessions will fail to start without it.",
       "missingAgentPlatformConfig": "Enter an API key, or both a project and a location — sessions will fail to start without one of the two.",
-      "settingsFileHint": "Antigravity CLI's own settings file (read-only reference — codeg does not overwrite it).",
+      "settingsFileHint": "Antigravity CLI's own settings file. codeg only writes the AI credits setting to it.",
+      "aiCreditsLabel": "Use AI credits",
+      "aiCreditsHint": "When the plan's quota runs out, continue on the AI credits your account already has. This spends credits. For personal Google AI Pro and Ultra plans. The `agy` in your terminal uses the same setting.",
       "save": "Save",
       "permissionsTitle": "Permissions",
       "permissionModeLabel": "Permission mode",
@@ -1274,7 +1276,7 @@
       "suppressUnstableFeaturesWarningAria": "Suppress the Codex under-development features warning",
       "suppressUnstableFeaturesWarningHint": "Hides codex's \"Under-development features enabled\" notice.",
       "sandboxGroupTitle": "Sandbox & approvals",
-      "sandboxGroupHint": "Thread defaults in the global ~/.codex/config.toml, shared with codex CLI and IDE. Ordinary prompts use the composer's preset, and from codex-acp 2.16.1 its Workspace access and Auto review keep the extra writable folders and network access set here. Restart a session to apply.",
+      "sandboxGroupHint": "Thread defaults in the global ~/.codex/config.toml, shared with codex CLI and IDE. Ordinary prompts, and /goal turns from codex-acp 2.17.0, use the composer's preset, and from 2.16.1 its Workspace access and Auto review keep the extra writable folders and network access set here. Restart a session to apply.",
       "sandboxShadowedWarning": "config.toml sets default_permissions, so codex uses that permissions profile and ignores sandbox_mode. Remove default_permissions to use the controls below.",
       "sandboxPermissionsTableWarning": "config.toml has [permissions] profiles but no default_permissions, so codex won't start. Set default_permissions in the raw editor below.",
       "approvalPolicyLabel": "Approval policy",
@@ -3345,6 +3347,7 @@
     "gitChangesTab": {
       "workspace": "workspace",
       "noChanges": "No local changes",
+      "noChangesHint": "The working tree is clean. Changed files will show up here.",
       "notAGitRepoTitle": "Not a Git repository",
       "notAGitRepoHint": "Initialize Git from the branch menu above, or open a folder that is already tracked.",
       "trackedChanges": "Tracked changes ({count})",
@@ -3732,11 +3735,11 @@
       "chatInput": {
         "connecting": "Connecting...",
         "agentResponding": "{agent} is responding...",
-        "sendMessage": "Type / for commands and skills · @ to mention files, agents and more",
+        "sendMessage": "/ for commands, @ to mention agents, files and more",
         "askAnything": "Ask anything"
       },
       "messageInput": {
-        "askAnything": "Type / for commands and skills · @ to mention files, agents and more",
+        "askAnything": "/ for commands, @ to mention agents, files and more",
         "removeAttachmentAria": "Remove {name}",
         "attachFiles": "Attach files",
         "attachLocalUpload": "Upload local file",
@@ -3764,11 +3767,13 @@
         "toggleOn": "On",
         "toggleOff": "Off",
         "agentSettings": "Agent settings",
+        "agentList": "Agents",
+        "agentLocked": "An existing conversation can't switch agents",
+        "noAgentSettings": "No settings to adjust",
         "searchModel": "Search models...",
         "searchModelAria": "Search models",
         "modelListLabel": "Models",
         "recommendedBadge": "Recommended",
-        "recommendedValue": "Recommended: {value}",
         "effortRange": "Reasoning effort: {range}",
         "searchOptions": "Search options...",
         "searchOptionsAria": "Search options",
@@ -3830,7 +3835,7 @@
         "agentAdapterNotInstalled": "{agent}'s ACP adapter is not installed (separate from your own CLI) · open Agents settings to install it"
       },
       "welcomePanel": {
-        "greeting": "What would you like to <highlight>do today</highlight>?",
+        "greeting": "What would you like to <highlight>do</highlight>?",
         "tips": {
           "tileTabs": "Right-click any conversation tab and choose Tile Display to see multiple sessions side by side.",
           "pinTab": "Double-click a conversation tab to pin it, so a newly opened session won't auto-replace it.",
@@ -3893,6 +3898,8 @@
       },
       "agentSelector": {
         "noEnabledAgents": "No enabled agents",
+        "noEnabledAgentsHint": "Enable an agent to start a conversation.",
+        "noAgent": "No agent",
         "openAgentsSettings": "Open Agents settings",
         "notInstalled": "Not installed",
         "moreAgents": "More agents ({count})"
@@ -5030,7 +5037,9 @@
     "spaceRing": "SpaceRing",
     "connect": {
       "title": "Add device",
-      "description": "Scan with your phone, or open it in a browser on another computer, to use this computer's Codeg on that device.",
+      "description": "Scan with the Codeg app on your phone, or open it in a browser on another computer, to use this computer's Codeg on that device.",
+      "appTitle": "Get the Codeg app",
+      "appDownload": "Download for {platform}",
       "tabRelay": "Any network · Scan to pair",
       "tabDirect": "Direct access",
       "loading": "Loading…",
@@ -5054,8 +5063,8 @@
       "relayNoneOnlineDetail": "The relays you turned on haven't connected yet. The QR code shows up here once one does.",
       "relaySteps": {
         "scan": {
-          "title": "Scan the QR code",
-          "detail": "Use your phone's camera; Codeg opens in the browser"
+          "title": "Scan with the Codeg app",
+          "detail": "No app yet? Your phone's camera works too and opens Codeg in the browser"
         },
         "verify": {
           "title": "Check the digits",
@@ -5072,7 +5081,7 @@
       "relayChooser": "Relay the QR code opens through",
       "via": "Via {relay}",
       "directOffTitle": "Direct access is off",
-      "directOffDetail": "Once on, devices on the same network can open Codeg on this computer in a browser.",
+      "directOffDetail": "Once on, devices on the same network can open Codeg on this computer in the Codeg app or a browser.",
       "turnOn": "Turn on",
       "confirmStartTitle": "Open Codeg to the local network?",
       "confirmStartDescription": "Direct access will listen on {address}. Any device on the same network can reach Codeg with the access token, including its terminals and agents.",
@@ -7874,6 +7883,14 @@
     "title": "Repository panel",
     "pickFolder": "Pick a project folder",
     "noRemote": "This folder has no recognizable forge remote (origin)",
+    "noRemoteTitle": "No forge remote",
+    "unsupportedHostTitle": "Unsupported forge",
+    "emptyOpenIssues": "No open issues",
+    "emptyOpenPrs": "No open pull requests",
+    "emptyOpenMrs": "No open merge requests",
+    "emptyOpenIssuesHint": "File a new issue, or look through closed ones under All.",
+    "emptyOpenChangesHint": "Closed and merged ones are listed under All.",
+    "showAllStates": "Show all",
     "errors": {
       "noAccount": "No {provider} account is configured for {host}. Add one under Settings → Version Control to load this repository.",
       "unsupportedHost": "The repository panel supports GitHub, GitLab, Gitea and CNB only, and {host} is not recognized as any of them. If it is a self-hosted GitHub Enterprise, GitLab, Gitea, Forgejo or CNB instance, add an account for it under Settings → Version Control.",

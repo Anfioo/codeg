@@ -1375,8 +1375,32 @@ async function openSettings(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByRole("dialog", { name: MSGS.agentSettings })
 }
 
+// A pick-one setting other than the model is a row (its title, then its value)
+// whose options open beside the panel.
+async function openSettingOptions(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string
+) {
+  const popover = await openSettings(user)
+  await user.click(
+    within(popover).getByRole("button", { name: new RegExp(`^${title}, `) })
+  )
+  return popover
+}
+
 describe("MessageInput boolean config options", () => {
   afterEach(() => cleanup())
+
+  // The popover takes focus from the box, so opening it has to say the
+  // composer is in use itself: that is what reconnects a dropped session.
+  it("tells the host the composer is in use when the settings are opened", async () => {
+    const user = userEvent.setup()
+    const onFocus = vi.fn()
+    renderInput({ configOptions: [AUTO_APPROVE_OPTION], onFocus })
+    onFocus.mockClear()
+    await openSettings(user)
+    expect(onFocus).toHaveBeenCalledOnce()
+  })
 
   it("flips the option from a switch in the settings popover", async () => {
     const user = userEvent.setup()
@@ -1579,8 +1603,8 @@ describe("MessageInput settings popover", () => {
     expect(screen.getByRole("button", { name: SETTINGS })).toHaveTextContent(
       "Plan"
     )
-    const popover = await openSettings(user)
-    await user.click(within(popover).getByRole("button", { name: "Act" }))
+    const popover = await openSettingOptions(user, MSGS.modeLabel)
+    await user.click(within(popover).getByRole("button", { name: /^Act/ }))
     expect(onModeChange).toHaveBeenCalledWith("act")
   })
 })

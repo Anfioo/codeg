@@ -1174,7 +1174,9 @@
       "gcpLocationLabel": "GCP location",
       "missingGeminiApiKey": "Enter a Gemini API key, or pick a different authentication method — sessions will fail to start without it.",
       "missingAgentPlatformConfig": "Enter an API key, or both a project and a location — sessions will fail to start without one of the two.",
-      "settingsFileHint": "Archivo de configuración propio de Antigravity CLI (referencia de solo lectura; codeg no lo sobrescribe).",
+      "settingsFileHint": "Archivo de configuración propio de Antigravity CLI. codeg solo escribe en él el ajuste de créditos de IA.",
+      "aiCreditsLabel": "Usar créditos de IA",
+      "aiCreditsHint": "Cuando se agota la cuota del plan, continúa con los créditos de IA que ya tiene tu cuenta. Consume créditos. Para los planes personales Google AI Pro y Ultra. El `agy` de tu terminal usa el mismo ajuste.",
       "save": "Save",
       "permissionsTitle": "Permisos",
       "permissionModeLabel": "Modo de permisos",
@@ -1274,7 +1276,7 @@
       "suppressUnstableFeaturesWarningAria": "Ocultar el aviso de funciones en desarrollo de Codex",
       "suppressUnstableFeaturesWarningHint": "Oculta el aviso \"Under-development features enabled\" de codex.",
       "sandboxGroupTitle": "Sandbox y aprobaciones",
-      "sandboxGroupHint": "Valores por defecto del hilo en el ~/.codex/config.toml global, compartidos con codex CLI e IDE. Las peticiones normales usan el ajuste del compositor, y desde codex-acp 2.16.1 sus «Workspace access» y «Auto review» conservan las carpetas con escritura extra y el acceso a la red definidos aquí. Reinicia la sesión para aplicarlos.",
+      "sandboxGroupHint": "Valores por defecto del hilo en el ~/.codex/config.toml global, compartidos con codex CLI e IDE. Las peticiones normales, y desde codex-acp 2.17.0 también /goal, usan el ajuste del compositor, y desde la 2.16.1 sus «Workspace access» y «Auto review» conservan las carpetas con escritura extra y el acceso a la red definidos aquí. Reinicia la sesión para aplicarlos.",
       "sandboxShadowedWarning": "config.toml define default_permissions, así que codex usa ese perfil de permisos e ignora sandbox_mode. Quita default_permissions para usar los controles de abajo.",
       "sandboxPermissionsTableWarning": "config.toml tiene perfiles [permissions] pero no default_permissions, así que codex no arranca. Define default_permissions en el editor de abajo.",
       "approvalPolicyLabel": "Política de aprobación",
@@ -3345,6 +3347,7 @@
     "gitChangesTab": {
       "workspace": "espacio de trabajo",
       "noChanges": "No hay cambios locales",
+      "noChangesHint": "El árbol de trabajo está limpio. Los archivos modificados aparecerán aquí.",
       "notAGitRepoTitle": "No es un repositorio Git",
       "notAGitRepoHint": "Inicializa Git desde el menú de ramas superior, o abre un repositorio existente.",
       "trackedChanges": "Cambios rastreados ({count})",
@@ -3732,11 +3735,11 @@
       "chatInput": {
         "connecting": "Conectando...",
         "agentResponding": "{agent} está respondiendo...",
-        "sendMessage": "Escribe / para comandos y habilidades · @ para mencionar archivos, agentes y más",
+        "sendMessage": "/ para comandos, @ para mencionar agentes, archivos y más",
         "askAnything": "Pregunta lo que quieras"
       },
       "messageInput": {
-        "askAnything": "Escribe / para comandos y habilidades · @ para mencionar archivos, agentes y más",
+        "askAnything": "/ para comandos, @ para mencionar agentes, archivos y más",
         "removeAttachmentAria": "Quitar {name}",
         "attachFiles": "Adjuntar archivos",
         "addActions": "Añadir",
@@ -3762,11 +3765,13 @@
         "toggleOn": "Activado",
         "toggleOff": "Desactivado",
         "agentSettings": "Ajustes del agente",
+        "agentList": "Agentes",
+        "agentLocked": "No se puede cambiar de agente en una conversación existente",
+        "noAgentSettings": "No hay ajustes disponibles",
         "searchModel": "Buscar modelos...",
         "searchModelAria": "Buscar modelos",
         "modelListLabel": "Modelos",
         "recommendedBadge": "Recomendado",
-        "recommendedValue": "Recomendado: {value}",
         "effortRange": "Esfuerzo de razonamiento: {range}",
         "searchOptions": "Buscar opciones...",
         "searchOptionsAria": "Buscar opciones",
@@ -3830,7 +3835,7 @@
         "agentAdapterNotInstalled": "El adaptador ACP de {agent} no está instalado (es aparte de tu propia CLI) · abre la configuración de Agents para instalarlo"
       },
       "welcomePanel": {
-        "greeting": "¿Qué te gustaría <highlight>hacer hoy</highlight>?",
+        "greeting": "¿Qué te gustaría <highlight>hacer</highlight>?",
         "tips": {
           "tileTabs": "Haz clic derecho en una pestaña de conversación y elige Vista en mosaico para comparar varias sesiones lado a lado.",
           "pinTab": "Haz doble clic en una pestaña de conversación para fijarla y que una sesión nueva no la reemplace automáticamente.",
@@ -3893,6 +3898,8 @@
       },
       "agentSelector": {
         "noEnabledAgents": "No hay agentes habilitados",
+        "noEnabledAgentsHint": "Habilita un agente para iniciar una conversación.",
+        "noAgent": "Sin agente",
         "openAgentsSettings": "Abrir ajustes de agentes",
         "notInstalled": "No instalado",
         "moreAgents": "Más agentes ({count})"
@@ -5030,7 +5037,9 @@
     "spaceRing": "SpaceRing",
     "connect": {
       "title": "Añadir dispositivo",
-      "description": "Escanea con el móvil o ábrelo en el navegador de otro ordenador para usar el Codeg de este ordenador desde ese dispositivo.",
+      "description": "Escanea con la app de Codeg en el móvil, o ábrelo en el navegador de otro ordenador, para usar el Codeg de este ordenador desde ese dispositivo.",
+      "appTitle": "Descarga la app de Codeg",
+      "appDownload": "Descargar para {platform}",
       "tabRelay": "Cualquier red · Escanear para vincular",
       "tabDirect": "Acceso directo",
       "loading": "Cargando…",
@@ -5054,8 +5063,8 @@
       "relayNoneOnlineDetail": "Los relays que activaste aún no se han conectado. El código QR aparecerá aquí cuando lo hagan.",
       "relaySteps": {
         "scan": {
-          "title": "Escanea el código QR",
-          "detail": "Con la cámara del móvil; Codeg se abre en el navegador"
+          "title": "Escanea con la app de Codeg",
+          "detail": "¿Sin la app? También sirve la cámara del móvil, que abre Codeg en el navegador"
         },
         "verify": {
           "title": "Comprueba los dígitos",
@@ -5072,7 +5081,7 @@
       "relayChooser": "Relay por el que abre el código QR",
       "via": "Por {relay}",
       "directOffTitle": "El acceso directo está desactivado",
-      "directOffDetail": "Al activarlo, los dispositivos de la misma red pueden abrir el Codeg de este ordenador en un navegador.",
+      "directOffDetail": "Al activarlo, los dispositivos de la misma red pueden abrir el Codeg de este ordenador en la app de Codeg o en un navegador.",
       "turnOn": "Activar",
       "confirmStartTitle": "¿Abrir Codeg a la red local?",
       "confirmStartDescription": "El acceso directo escuchará en {address}. Cualquier dispositivo de la misma red podrá acceder a Codeg con el token de acceso, incluidos sus terminales y agentes.",
@@ -7874,6 +7883,14 @@
     "title": "Panel del repositorio",
     "pickFolder": "Elige una carpeta de proyecto",
     "noRemote": "Esta carpeta no tiene un remoto reconocible (origin)",
+    "noRemoteTitle": "Sin remoto de forja",
+    "unsupportedHostTitle": "Forja no compatible",
+    "emptyOpenIssues": "No hay issues abiertas",
+    "emptyOpenPrs": "No hay pull requests abiertas",
+    "emptyOpenMrs": "No hay merge requests abiertas",
+    "emptyOpenIssuesHint": "Crea una issue nueva o revisa las cerradas en Todos.",
+    "emptyOpenChangesHint": "Las cerradas y fusionadas aparecen en Todos.",
+    "showAllStates": "Ver todos",
     "errors": {
       "noAccount": "No hay ninguna cuenta de {provider} configurada para {host}. Añade una en Configuración → Control de versiones para cargar este repositorio.",
       "unsupportedHost": "El panel del repositorio solo admite GitHub, GitLab, Gitea y CNB, y {host} no se reconoce como ninguno de ellos. Si es una instancia autoalojada de GitHub Enterprise, GitLab, Gitea, Forgejo o CNB, añade una cuenta para ella en Configuración → Control de versiones.",

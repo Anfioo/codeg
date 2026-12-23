@@ -35,12 +35,8 @@ import {
 } from "@/lib/workbench-focus"
 import { useAppWorkspaceStore } from "@/stores/app-workspace-store"
 import { GIT_TOOLBAR_ICON_BUTTON_CLASS } from "./git-toolbar-controls"
+import { AuxPanelEmptyState } from "./aux-panel-empty-state"
 import { AuxPanelNoFolderEmpty } from "./aux-panel-no-folder-empty"
-import {
-  AuxTabFrame,
-  AuxTabHeader,
-  useAuxTabHeaders,
-} from "./aux-panel-tab-header"
 
 /**
  * Whether an automation runs in `projectFolderId`'s project: in the project
@@ -77,7 +73,6 @@ export function AutomationsAuxTab() {
   const { setRoute } = useWorkbenchRoute()
   const { setOpen } = useAuxPanelContext()
   const isMobile = useIsMobile()
-  const headed = useAuxTabHeaders()
 
   const foldersById = useMemo(
     () => new Map(allFolders.map((f) => [f.id, f])),
@@ -161,17 +156,11 @@ export function AutomationsAuxTab() {
   )
 
   if (projectFolderId == null) {
-    return (
-      <AuxTabFrame header={<AuxTabHeader tab="automations" />}>
-        <AuxPanelNoFolderEmpty />
-      </AuxTabFrame>
-    )
+    return <AuxPanelNoFolderEmpty />
   }
 
   // Which project the list is for — a worktree conversation shows its root's
-  // automations, so the name says whose they are. The tab's own bar names it
-  // outside the desktop panel; the island's header carries only the title and
-  // the actions.
+  // automations, so the name says whose they are.
   const projectName = project ? (project.alias ?? project.name) : null
 
   if (selected != null) {
@@ -180,7 +169,7 @@ export function AutomationsAuxTab() {
         type="button"
         variant="ghost"
         size="icon"
-        className={cn(GIT_TOOLBAR_ICON_BUTTON_CLASS, !headed && "-mr-1")}
+        className={cn(GIT_TOOLBAR_ICON_BUTTON_CLASS, "-mr-1")}
         title={tAux("openFullPage")}
         aria-label={tAux("openFullPage")}
         onClick={() => openPage({ automation: selected })}
@@ -190,7 +179,6 @@ export function AutomationsAuxTab() {
     )
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <AuxTabHeader tab="automations" actions={openSelectedPage} />
         <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/50 pl-1.5 pr-2">
           <Button
             type="button"
@@ -202,12 +190,8 @@ export function AutomationsAuxTab() {
             <ArrowLeft className="size-3.5 rtl:rotate-180" aria-hidden />
             {tAux("back")}
           </Button>
-          {headed ? null : (
-            <>
-              <div className="min-w-0 flex-1" />
-              {openSelectedPage}
-            </>
-          )}
+          <div className="min-w-0 flex-1" />
+          {openSelectedPage}
         </div>
         <div className="min-h-0 flex-1">
           <AutomationDetail
@@ -240,7 +224,7 @@ export function AutomationsAuxTab() {
         type="button"
         variant="ghost"
         size="icon"
-        className={cn(GIT_TOOLBAR_ICON_BUTTON_CLASS, !headed && "-mr-1")}
+        className={cn(GIT_TOOLBAR_ICON_BUTTON_CLASS, "-mr-1")}
         title={tAux("openFullPage")}
         aria-label={tAux("openFullPage")}
         onClick={() => openPage()}
@@ -252,40 +236,37 @@ export function AutomationsAuxTab() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <AuxTabHeader tab="automations" actions={listActions} />
-      {headed ? null : (
-        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/50 pl-3 pr-2">
-          <Folder
-            className="size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
-          <span
-            className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-            title={project?.path ?? undefined}
-          >
-            {projectName}
-          </span>
-          {listActions}
-        </div>
-      )}
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border/50 pl-3 pr-2">
+        <Folder
+          className="size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+        <span
+          className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+          title={project?.path ?? undefined}
+        >
+          {projectName}
+        </span>
+        {listActions}
+      </div>
 
       {projectAutomations.length === 0 ? (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-          <Zap className="size-8 text-muted-foreground/40" aria-hidden="true" />
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium">{tAux("noAutomations")}</p>
-            <p className="text-xs text-muted-foreground">{t("onboardHint")}</p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            className="gap-1.5"
-            onClick={() => openPage({ intent: "create" })}
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            {t("new")}
-          </Button>
-        </div>
+        <AuxPanelEmptyState
+          icon={Zap}
+          title={tAux("noAutomations")}
+          hint={t("onboardHint")}
+          action={
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => openPage({ intent: "create" })}
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+              {t("new")}
+            </Button>
+          }
+        />
       ) : (
         <ScrollArea className="min-h-0 flex-1">
           <ul className="flex flex-col gap-0.5 p-2">

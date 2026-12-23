@@ -1174,7 +1174,9 @@
       "gcpLocationLabel": "GCP 区域",
       "missingGeminiApiKey": "请填写 Gemini API Key，或改用其他认证方式 —— 否则会话无法启动。",
       "missingAgentPlatformConfig": "请填写 API Key，或同时填写项目与区域 —— 二者缺一不可，否则会话无法启动。",
-      "settingsFileHint": "Antigravity CLI 自己的配置文件（仅供参考，codeg 不会改写该文件）。",
+      "settingsFileHint": "Antigravity CLI 自己的配置文件，codeg 只写入其中的 AI 积分设置。",
+      "aiCreditsLabel": "使用 AI 积分",
+      "aiCreditsHint": "套餐额度用完后，用账号里已有的 AI 积分继续，会消耗积分。适用于 Google AI Pro、Ultra 个人套餐。终端里的 `agy` 也使用这个设置。",
       "save": "保存",
       "permissionsTitle": "权限",
       "permissionModeLabel": "权限模式",
@@ -1274,7 +1276,7 @@
       "suppressUnstableFeaturesWarningAria": "屏蔽 Codex 开发中功能警告",
       "suppressUnstableFeaturesWarningHint": "隐藏 codex 连接时的「Under-development features enabled」提示。",
       "sandboxGroupTitle": "沙箱与审批",
-      "sandboxGroupHint": "线程默认值，写入全局 ~/.codex/config.toml，codex CLI 与 IDE 共用。普通对话用输入框的预设，codex-acp 2.16.1 起其中「Workspace access」与「Auto review」会沿用这里设的额外可写目录和网络访问。重开会话生效。",
+      "sandboxGroupHint": "线程默认值，写入全局 ~/.codex/config.toml，codex CLI 与 IDE 共用。普通对话用输入框的预设，codex-acp 2.17.0 起 /goal 也是；2.16.1 起其中「Workspace access」与「Auto review」会沿用这里设的额外可写目录和网络访问。重开会话生效。",
       "sandboxShadowedWarning": "config.toml 设置了 default_permissions，codex 会改用该权限配置档并忽略 sandbox_mode。删除 default_permissions 后，下面的选项才会生效。",
       "sandboxPermissionsTableWarning": "config.toml 有 [permissions] 配置档却没有 default_permissions，codex 无法启动。请在下方原始编辑器里设置 default_permissions。",
       "approvalPolicyLabel": "审批策略",
@@ -3345,6 +3347,7 @@
     "gitChangesTab": {
       "workspace": "工作区",
       "noChanges": "暂无本地改动",
+      "noChangesHint": "工作区很干净，修改过的文件会显示在这里",
       "notAGitRepoTitle": "不是 Git 仓库",
       "notAGitRepoHint": "可从上方分支菜单初始化 Git，或打开已有的 Git 仓库。",
       "trackedChanges": "本地已跟踪改动 ({count})",
@@ -3732,11 +3735,11 @@
       "chatInput": {
         "connecting": "连接中...",
         "agentResponding": "{agent} 正在响应...",
-        "sendMessage": "键入 / 调用命令或技能 · @ 提及文件、智能体等",
+        "sendMessage": "/ 调用命令，@ 提及智能体、文件等",
         "askAnything": "有问题，尽管问"
       },
       "messageInput": {
-        "askAnything": "键入 / 调用命令或技能 · @ 提及文件、智能体等",
+        "askAnything": "/ 调用命令，@ 提及智能体、文件等",
         "removeAttachmentAria": "移除 {name}",
         "attachFiles": "附加文件",
         "attachLocalUpload": "附加本地文件",
@@ -3764,11 +3767,13 @@
         "toggleOn": "开",
         "toggleOff": "关",
         "agentSettings": "智能体设置",
+        "agentList": "智能体列表",
+        "agentLocked": "已有会话不能切换智能体",
+        "noAgentSettings": "暂无可调整的设置",
         "searchModel": "搜索模型...",
         "searchModelAria": "搜索模型",
         "modelListLabel": "模型",
         "recommendedBadge": "推荐",
-        "recommendedValue": "推荐：{value}",
         "effortRange": "推理级别：{range}",
         "searchOptions": "搜索选项...",
         "searchOptionsAria": "搜索选项",
@@ -3830,7 +3835,7 @@
         "agentAdapterNotInstalled": "{agent} 的 ACP 适配器尚未安装（与你本地的 CLI 无关）· 点击前往 Agents 设置安装"
       },
       "welcomePanel": {
-        "greeting": "今天准备<highlight>做些什么</highlight>呢？",
+        "greeting": "准备<highlight>做些什么</highlight>呢？",
         "tips": {
           "tileTabs": "右键点击会话标签选择「平铺显示」，可同屏对比多个会话",
           "pinTab": "双击会话标签可将其固定，避免被新打开的会话自动替换",
@@ -3892,8 +3897,10 @@
         }
       },
       "agentSelector": {
-        "noEnabledAgents": "暂无已启用的 Agent",
-        "openAgentsSettings": "打开 Agents 设置",
+        "noEnabledAgents": "暂无已启用的智能体",
+        "noEnabledAgentsHint": "启用一个智能体后即可开始会话",
+        "noAgent": "未启用智能体",
+        "openAgentsSettings": "打开智能体设置",
         "notInstalled": "未安装",
         "moreAgents": "更多 Agent（{count}）"
       },
@@ -5030,7 +5037,9 @@
     "spaceRing": "SpaceRing",
     "connect": {
       "title": "添加设备",
-      "description": "用手机扫码，或在其他电脑的浏览器打开，就能在那台设备上使用这台电脑上的 Codeg。",
+      "description": "用手机上的 Codeg App 扫码，或在其他电脑的浏览器打开，就能在那台设备上使用这台电脑上的 Codeg。",
+      "appTitle": "下载 Codeg App",
+      "appDownload": "下载 {platform} 版",
       "tabRelay": "任何网络 · 扫码配对",
       "tabDirect": "直接访问",
       "loading": "正在读取…",
@@ -5054,8 +5063,8 @@
       "relayNoneOnlineDetail": "已打开的中继还没连上，连上后这里会显示二维码。",
       "relaySteps": {
         "scan": {
-          "title": "扫描二维码",
-          "detail": "用手机相机扫，会在浏览器里打开 Codeg"
+          "title": "用 Codeg App 扫码",
+          "detail": "没装 App 时，也可以用手机相机扫，在浏览器里打开"
         },
         "verify": {
           "title": "核对数字",
@@ -5072,7 +5081,7 @@
       "relayChooser": "二维码经由的中继",
       "via": "经 {relay}",
       "directOffTitle": "直接访问没有开启",
-      "directOffDetail": "开启后，同一网络中的设备可以用浏览器打开这台电脑上的 Codeg。",
+      "directOffDetail": "开启后，同一网络中的设备可以用 Codeg App 或浏览器打开这台电脑上的 Codeg。",
       "turnOn": "开启",
       "confirmStartTitle": "向局域网开放 Codeg？",
       "confirmStartDescription": "直接访问将监听 {address}。同一网络中的任何设备都能凭访问令牌连上 Codeg，包括其中的终端和智能体。",
@@ -7874,6 +7883,14 @@
     "title": "仓库面板",
     "pickFolder": "选择项目文件夹",
     "noRemote": "该文件夹没有可识别的代码托管远端（origin）",
+    "noRemoteTitle": "没有代码托管远端",
+    "unsupportedHostTitle": "不支持的代码托管平台",
+    "emptyOpenIssues": "没有开启中的议题",
+    "emptyOpenPrs": "没有开启中的拉取请求",
+    "emptyOpenMrs": "没有开启中的合并请求",
+    "emptyOpenIssuesHint": "新建一个议题，或在「全部」中查看已关闭的议题",
+    "emptyOpenChangesHint": "已关闭和已合并的可在「全部」中查看",
+    "showAllStates": "查看全部",
     "errors": {
       "noAccount": "还没有为 {host} 配置 {provider} 账号。请在「设置 → 版本控制」中添加后再加载该仓库。",
       "unsupportedHost": "仓库面板目前仅支持 GitHub、GitLab、Gitea 和 CNB，而 {host} 不是其中任何一种。如果它是自建的 GitHub Enterprise、GitLab、Gitea、Forgejo 或 CNB 实例，请在「设置 → 版本控制」中为它添加账号。",

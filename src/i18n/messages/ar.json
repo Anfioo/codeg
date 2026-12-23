@@ -1174,7 +1174,9 @@
       "gcpLocationLabel": "GCP location",
       "missingGeminiApiKey": "Enter a Gemini API key, or pick a different authentication method — sessions will fail to start without it.",
       "missingAgentPlatformConfig": "Enter an API key, or both a project and a location — sessions will fail to start without one of the two.",
-      "settingsFileHint": "ملف الإعدادات الخاص بـ Antigravity CLI (مرجع للقراءة فقط — لا يقوم codeg بالكتابة فوقه).",
+      "settingsFileHint": "ملف الإعدادات الخاص بـ Antigravity CLI. لا يكتب codeg فيه سوى إعداد أرصدة الذكاء الاصطناعي.",
+      "aiCreditsLabel": "استخدام أرصدة الذكاء الاصطناعي",
+      "aiCreditsHint": "عند نفاد حصة الخطة، تتم المتابعة بأرصدة الذكاء الاصطناعي الموجودة في حسابك. هذا يستهلك الأرصدة. لخطتي Google AI Pro وUltra الشخصيتين. يستخدم `agy` في الطرفية الإعداد نفسه.",
       "save": "Save",
       "permissionsTitle": "الأذونات",
       "permissionModeLabel": "وضع الأذونات",
@@ -1274,7 +1276,7 @@
       "suppressUnstableFeaturesWarningAria": "إخفاء تحذير Codex الخاص بالميزات قيد التطوير",
       "suppressUnstableFeaturesWarningHint": "يُخفي إشعار \"Under-development features enabled\" في codex.",
       "sandboxGroupTitle": "بيئة العزل والموافقات",
-      "sandboxGroupHint": "قيم افتراضية للسلاسل في ملف ~/.codex/config.toml العام، مشتركة مع codex CLI وIDE. تتبع الطلبات العادية إعداد مربع الكتابة، ومنذ codex-acp 2.16.1 يحتفظ فيه «Workspace access» و«Auto review» بالمجلدات الإضافية القابلة للكتابة والوصول إلى الشبكة المضبوطة هنا. أعد تشغيل الجلسة لتطبيقها.",
+      "sandboxGroupHint": "قيم افتراضية للسلاسل في ملف ~/.codex/config.toml العام، مشتركة مع codex CLI وIDE. تتبع الطلبات العادية، و/goal منذ codex-acp 2.17.0، إعداد مربع الكتابة، ومنذ 2.16.1 يحتفظ فيه «Workspace access» و«Auto review» بالمجلدات الإضافية القابلة للكتابة والوصول إلى الشبكة المضبوطة هنا. أعد تشغيل الجلسة لتطبيقها.",
       "sandboxShadowedWarning": "يضبط config.toml قيمة default_permissions، لذا يستخدم codex ملف الصلاحيات ذاك ويتجاهل sandbox_mode. احذف default_permissions لاستخدام الخيارات أدناه.",
       "sandboxPermissionsTableWarning": "يحتوي config.toml على ملفات [permissions] دون default_permissions، لذا لا يبدأ codex. اضبط default_permissions في المحرر الخام أدناه.",
       "approvalPolicyLabel": "سياسة الموافقة",
@@ -3345,6 +3347,7 @@
     "gitChangesTab": {
       "workspace": "مساحة العمل",
       "noChanges": "لا توجد تغييرات محلية",
+      "noChangesHint": "شجرة العمل نظيفة. ستظهر الملفات المعدّلة هنا.",
       "notAGitRepoTitle": "ليس مستودع Git",
       "notAGitRepoHint": "قم بتهيئة Git من قائمة الفروع أعلاه، أو افتح مستودعًا موجودًا.",
       "trackedChanges": "التغييرات المتعقبة ({count})",
@@ -3732,11 +3735,11 @@
       "chatInput": {
         "connecting": "جارٍ الاتصال...",
         "agentResponding": "{agent} يرد...",
-        "sendMessage": "اكتب / للأوامر والمهارات · @ للإشارة إلى الملفات والوكلاء وغيرها",
+        "sendMessage": "/ للأوامر، @ للإشارة إلى الوكلاء والملفات وغيرها",
         "askAnything": "اسأل عن أي شيء"
       },
       "messageInput": {
-        "askAnything": "اكتب / للأوامر والمهارات · @ للإشارة إلى الملفات والوكلاء وغيرها",
+        "askAnything": "/ للأوامر، @ للإشارة إلى الوكلاء والملفات وغيرها",
         "removeAttachmentAria": "إزالة {name}",
         "attachFiles": "إرفاق ملفات",
         "addActions": "إضافة",
@@ -3762,11 +3765,13 @@
         "toggleOn": "تشغيل",
         "toggleOff": "إيقاف",
         "agentSettings": "إعدادات الوكيل",
+        "agentList": "الوكلاء",
+        "agentLocked": "لا يمكن تبديل الوكيل في محادثة قائمة",
+        "noAgentSettings": "لا توجد إعدادات قابلة للضبط",
         "searchModel": "البحث عن النماذج...",
         "searchModelAria": "البحث عن النماذج",
         "modelListLabel": "النماذج",
         "recommendedBadge": "موصى به",
-        "recommendedValue": "موصى به: {value}",
         "effortRange": "جهد الاستدلال: {range}",
         "searchOptions": "البحث في الخيارات...",
         "searchOptionsAria": "البحث في الخيارات",
@@ -3830,7 +3835,7 @@
         "agentAdapterNotInstalled": "محوّل ACP الخاص بـ {agent} غير مثبّت (وهو منفصل عن واجهة الأوامر لديك) · افتح إعدادات Agents لتثبيته"
       },
       "welcomePanel": {
-        "greeting": "ماذا تودّ أن <highlight>تفعل اليوم</highlight>؟",
+        "greeting": "ماذا تودّ أن <highlight>تفعل</highlight>؟",
         "tips": {
           "tileTabs": "انقر بزر الفأرة الأيمن على تبويب محادثة واختر «عرض متجانب» لمقارنة عدة جلسات جنبًا إلى جنب.",
           "pinTab": "انقر نقرًا مزدوجًا على تبويب محادثة لتثبيته كي لا تستبدله جلسة جديدة تلقائيًا.",
@@ -3893,6 +3898,8 @@
       },
       "agentSelector": {
         "noEnabledAgents": "لا يوجد وكلاء مفعّلون",
+        "noEnabledAgentsHint": "فعّل وكيلاً لبدء محادثة.",
+        "noAgent": "لا يوجد وكيل",
         "openAgentsSettings": "فتح إعدادات الوكلاء",
         "notInstalled": "غير مثبّت",
         "moreAgents": "وكلاء إضافيون ({count})"
@@ -5030,7 +5037,9 @@
     "spaceRing": "SpaceRing",
     "connect": {
       "title": "إضافة جهاز",
-      "description": "امسح الرمز بهاتفك، أو افتحه في متصفح على حاسوب آخر، لتستخدم Codeg الموجود على هذا الحاسوب من ذلك الجهاز.",
+      "description": "امسح الرمز بتطبيق Codeg على هاتفك، أو افتحه في متصفح على حاسوب آخر، لتستخدم Codeg الموجود على هذا الحاسوب من ذلك الجهاز.",
+      "appTitle": "نزّل تطبيق Codeg",
+      "appDownload": "تنزيل لـ {platform}",
       "tabRelay": "أي شبكة · امسح للإقران",
       "tabDirect": "الوصول المباشر",
       "loading": "جارٍ التحميل…",
@@ -5054,8 +5063,8 @@
       "relayNoneOnlineDetail": "المُرحِّلات التي فعّلتها لم تتصل بعد. سيظهر رمز QR هنا حالما يتصل أحدها.",
       "relaySteps": {
         "scan": {
-          "title": "امسح رمز QR",
-          "detail": "بكاميرا الهاتف، فيُفتح Codeg في المتصفح"
+          "title": "امسح باستخدام تطبيق Codeg",
+          "detail": "ليس لديك التطبيق؟ يمكنك المسح بكاميرا الهاتف أيضًا، فيُفتح Codeg في المتصفح"
         },
         "verify": {
           "title": "طابِق الأرقام",
@@ -5072,7 +5081,7 @@
       "relayChooser": "المُرحِّل الذي يُفتح عبره رمز QR",
       "via": "عبر {relay}",
       "directOffTitle": "الوصول المباشر متوقف",
-      "directOffDetail": "بعد تفعيله، يمكن للأجهزة على الشبكة نفسها فتح Codeg الموجود على هذا الحاسوب في المتصفح.",
+      "directOffDetail": "بعد تفعيله، يمكن للأجهزة على الشبكة نفسها فتح Codeg الموجود على هذا الحاسوب في تطبيق Codeg أو في المتصفح.",
       "turnOn": "تفعيل",
       "confirmStartTitle": "فتح Codeg للشبكة المحلية؟",
       "confirmStartDescription": "سيستمع الوصول المباشر على {address}. يمكن لأي جهاز على الشبكة نفسها الوصول إلى Codeg برمز الوصول، بما في ذلك الطرفيات والوكلاء.",
@@ -7874,6 +7883,14 @@
     "title": "لوحة المستودع",
     "pickFolder": "اختر مجلد مشروع",
     "noRemote": "لا يحتوي هذا المجلد على remote معروف (origin)",
+    "noRemoteTitle": "لا يوجد remote لمنصة استضافة",
+    "unsupportedHostTitle": "منصة استضافة غير مدعومة",
+    "emptyOpenIssues": "لا توجد مشكلات مفتوحة",
+    "emptyOpenPrs": "لا توجد طلبات سحب مفتوحة",
+    "emptyOpenMrs": "لا توجد طلبات دمج مفتوحة",
+    "emptyOpenIssuesHint": "أنشئ مشكلة جديدة، أو اطّلع على المغلقة ضمن «الكل».",
+    "emptyOpenChangesHint": "المغلقة والمدمجة تظهر ضمن «الكل».",
+    "showAllStates": "عرض الكل",
     "errors": {
       "noAccount": "لا يوجد حساب {provider} مُهيّأ للمضيف {host}. أضف حسابًا من الإعدادات ← التحكم بالإصدارات لتحميل هذا المستودع.",
       "unsupportedHost": "لوحة المستودع تدعم GitHub و GitLab و Gitea و CNB فقط، و{host} لا يُعرَف كأي منها. إذا كان مثيلًا مستضافًا ذاتيًا من GitHub Enterprise أو GitLab أو Gitea أو Forgejo أو CNB، فأضف له حسابًا من الإعدادات ← التحكم بالإصدارات.",
