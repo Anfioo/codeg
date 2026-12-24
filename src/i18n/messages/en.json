@@ -4796,6 +4796,11 @@
         "not_a_relay": "Not a codeg-relay, or an incompatible version",
         "unreachable": "Can't reach the relay; retrying…",
         "other": "Connection problem; retrying…",
+        "key_missing": "Access key missing. Choose Update key in this relay’s menu and paste the full link.",
+        "key_unavailable": "Cannot read the access key. Check the system keychain or credentials file. Retrying automatically…",
+        "replaced": "Another connection used this identity on the same relay. Connection stopped. Resolve the conflict, then switch this relay off and on.",
+        "replaced_retry": "Another connection took over this identity on the relay. Retrying once shortly…",
+        "stopped": "Connection stopped. Check the relay settings and switch it back on.",
         "identity_unavailable": "Can't read this computer's relay identity (is the keychain locked?); retrying…"
       },
       "own": {
@@ -4825,6 +4830,8 @@
         "menu": "More for {name}",
         "add": "Add",
         "addTitle": "Add self-hosted relay",
+        "replaceKey": "Update key",
+        "updated": "Access key updated for {name}",
         "linkHint": "Paste the link the relay printed when it first started."
       },
       "hosted": {
@@ -4892,6 +4899,8 @@
         "relay_unavailable": "Relay access is still starting up. Try again in a moment.",
         "shared_token_required": "This browser is signed in as one of the devices, so it can't change who may connect. That takes the access token itself, or Codeg on the computer it runs on.",
         "not_found": "That's no longer there; it may have just been removed elsewhere.",
+        "key_save_failed": "Cannot save the access key. Check write access to the system keychain or credentials file.",
+        "relay_origin_mismatch": "This link is for another address. Paste the full link for the selected relay.",
         "identity_unavailable": "Can't read this computer's relay identity (is the keychain locked?). Unlock it and try again."
       },
       "enableError": {
@@ -4912,7 +4921,7 @@
       "identity": "Remote access identity",
       "reset": "Reset identity",
       "resetTitle": "Reset the remote access identity?",
-      "resetDescription": "Every device paired by QR code is disconnected and has to pair again. Direct access is not affected.",
+      "resetDescription": "This removes all relay pairings and direct access for the same phones. Pair them again to reconnect. Direct-only devices are not affected.",
       "resetConfirm": "Reset",
       "resetDone": "Remote access identity reset",
       "identityHint": "Paired devices recognize this computer by it. Reset it if you suspect it leaked; every device paired by QR code then has to pair again."

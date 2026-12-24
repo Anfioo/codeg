@@ -168,7 +168,7 @@ async fn a_young_link_replaced_once_tries_again_and_stops_the_second_time() {
     relay.close(codeg_relay_proto::close::REPLACED);
     let state = next_state(&mut events).await;
     let error = connecting_error(&state).expect("trying again");
-    assert_eq!(error.code, error_code::OTHER);
+    assert_eq!(error.code, error_code::REPLACED);
     assert_eq!(error.message, REPLACED_RETRY_MESSAGE);
     assert_eq!(error.status, Some(codeg_relay_proto::close::REPLACED));
     assert!(is_online(&next_state(&mut events).await));
@@ -181,7 +181,7 @@ async fn a_young_link_replaced_once_tries_again_and_stops_the_second_time() {
     let LinkState::Error(error) = state else {
         panic!("expected an error state, got {state:?}");
     };
-    assert_eq!(error.code, error_code::OTHER);
+    assert_eq!(error.code, error_code::REPLACED);
     assert_eq!(error.message, REPLACED_MESSAGE);
     assert_eq!(error.status, Some(codeg_relay_proto::close::REPLACED));
     // Longer than any retry: no third login.
@@ -845,6 +845,14 @@ fn closes_read_as_link_errors() {
     let (error, retry) = closed(Some(4401), Some("bad_key")).for_link(CredKind::AccessKey, false);
     assert_eq!((error.code, retry), (error_code::KEY_REJECTED, Retry::Stop));
     assert_eq!(error.status, Some(4401));
+    let echoed = Fail::Closed {
+        code: Some(4401),
+        reason: String::new(),
+        relay_error: Some(("bad_key".into(), format!("wrong key: {}", new_key()))),
+    };
+    let (error, _) = echoed.for_link(CredKind::AccessKey, false);
+    assert_eq!(error.code, error_code::KEY_REJECTED);
+    assert!(!error.to_string().contains("crk_"));
     let (error, retry) = closed(Some(4401), None).for_link(CredKind::AccessKey, false);
     assert_eq!((error.code, retry), (error_code::KEY_REJECTED, Retry::Stop));
 
@@ -875,11 +883,11 @@ fn closes_read_as_link_errors() {
     assert_eq!(retry, Retry::Immediate);
     // Replaced by another login of the same identity: the runner decides.
     let (error, retry) = closed(Some(4409), None).for_link(CredKind::AccessKey, true);
-    assert_eq!((error.code, retry), (error_code::OTHER, Retry::Replaced));
+    assert_eq!((error.code, retry), (error_code::REPLACED, Retry::Replaced));
     assert_eq!(error.message, REPLACED_MESSAGE);
     assert_eq!(error.status, Some(4409));
     let (error, retry) = closed(Some(1000), Some("replaced")).for_link(CredKind::Srn, true);
-    assert_eq!((error.code, retry), (error_code::OTHER, Retry::Replaced));
+    assert_eq!((error.code, retry), (error_code::REPLACED, Retry::Replaced));
     let (_, retry) = closed(Some(4400), Some("rate_limited")).for_link(CredKind::Srn, true);
     assert_eq!(retry, Retry::Backoff);
     let (error, retry) = closed(Some(4429), None).for_link(CredKind::Srn, true);

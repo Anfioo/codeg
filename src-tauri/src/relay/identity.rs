@@ -1,10 +1,11 @@
 //! This Host's relay identity and the self-hosted relays' access keys.
 //!
 //! The identity (an Ed25519 key for relay logins and SpaceRing registration,
-//! an X25519 key for Noise) is made the first time relay access is turned on
-//! and kept as the secret `relay-identity` of `keyring_store`: the OS keychain
-//! on the desktop, the owner-only `tokens.json` of the data directory on
-//! codeg-server. The value is the b64u of `HostIdentity::to_secret_bytes`.
+//! an X25519 key for Noise) lives under `relay-identity`: in a dedicated
+//! per-database keychain service on desktop, or the data directory's
+//! `tokens.json` on codeg-server. Never fall back to the desktop's old
+//! `codeg` service: even a valid identity there may belong to another app.
+//! The value is the b64u of `HostIdentity::to_secret_bytes`.
 //! Resetting it gives the Host a new `hostId` and Noise key, so every paired
 //! device has to pair again.
 //!
@@ -28,6 +29,9 @@ use codeg_relay_proto::{b64u_decode, b64u_encode, HostIdentity};
 
 use crate::relay::push::vapid::VapidKey;
 
+#[cfg(feature = "tauri-runtime")]
+pub(crate) mod desktop;
+
 /// `keyring_store` secret name of the Host identity.
 pub const IDENTITY_SECRET: &str = "relay-identity";
 
@@ -50,10 +54,11 @@ pub trait SecretBackend: Send + Sync + 'static {
     fn delete(&self, name: &str) -> Result<(), String>;
 }
 
-/// `keyring_store`'s named secrets: OS keychain on the desktop, `tokens.json`
-/// on codeg-server.
+/// Only codeg-server uses the original names in its data directory's tokens.json.
+#[cfg(not(feature = "tauri-runtime"))]
 pub struct KeyringBackend;
 
+#[cfg(not(feature = "tauri-runtime"))]
 impl SecretBackend for KeyringBackend {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         crate::keyring_store::get_secret(name)
@@ -104,8 +109,8 @@ impl IdentityStore {
         store_cached(&self.cached, identity);
     }
 
-    /// The stored identity, without making one (`Ok(None)`: relay access was
-    /// never turned on here).
+    /// Read without creating. `Ok(None)` only means absence in this store;
+    /// it does not prove the database has no existing relay pairings.
     pub async fn load(&self) -> Result<Option<Arc<HostIdentity>>, String> {
         if let Some(identity) = self.cached() {
             return Ok(Some(identity));
@@ -276,50 +281,35 @@ fn decode_identity(text: &str) -> Result<HostIdentity, String> {
     identity
 }
 
-/// This process's identity store, over `keyring_store`.
-pub fn identity_store() -> &'static IdentityStore {
-    static STORE: OnceLock<IdentityStore> = OnceLock::new();
-    STORE.get_or_init(|| IdentityStore::new(Arc::new(KeyringBackend)))
+static STORE: OnceLock<IdentityStore> = OnceLock::new();
+
+/// Bind the keychain to the very same root that opened SQLite, not the
+/// executable or the WebView profile. No keychain access on the main thread.
+#[cfg(feature = "tauri-runtime")]
+pub(super) fn init_desktop(identifier: &str, data_dir: &std::path::Path) {
+    STORE.get_or_init(|| {
+        IdentityStore::new(Arc::new(desktop::DesktopBackend::new(
+            desktop::OsKeychain,
+            identifier,
+            data_dir,
+            crate::db::database_file_name(),
+        )))
+    });
 }
 
-/// [`IdentityStore::load_or_create`] of [`identity_store`].
-pub async fn load_or_create() -> Result<Arc<HostIdentity>, String> {
-    identity_store().load_or_create().await
+/// Links and Web Push share a single store. Never default to a shared
+/// desktop service, even if called before startup.
+pub(super) fn identity_store() -> Result<&'static IdentityStore, String> {
+    #[cfg(feature = "tauri-runtime")]
+    return STORE
+        .get()
+        .ok_or_else(|| "relay keychain not initialized".into());
+    #[cfg(not(feature = "tauri-runtime"))]
+    Ok(STORE.get_or_init(|| IdentityStore::new(Arc::new(KeyringBackend))))
 }
 
-/// [`IdentityStore::load`] of [`identity_store`].
-pub async fn load_existing() -> Result<Option<Arc<HostIdentity>>, String> {
-    identity_store().load().await
-}
-
-/// [`IdentityStore::reset`] of [`identity_store`].
-pub async fn reset() -> Result<Arc<HostIdentity>, String> {
-    identity_store().reset().await
-}
-
-/// [`IdentityStore::cached`] of [`identity_store`].
-pub fn cached() -> Option<Arc<HostIdentity>> {
-    identity_store().cached()
-}
-
-/// [`IdentityStore::vapid_key`] of [`identity_store`].
 pub async fn vapid_key() -> Result<Arc<VapidKey>, String> {
-    identity_store().vapid_key().await
-}
-
-/// [`IdentityStore::relay_key`] of [`identity_store`].
-pub async fn read_relay_key(endpoint_id: i32) -> Result<Option<String>, String> {
-    identity_store().relay_key(endpoint_id).await
-}
-
-/// [`IdentityStore::set_relay_key`] of [`identity_store`].
-pub async fn write_relay_key(endpoint_id: i32, key: &str) -> Result<(), String> {
-    identity_store().set_relay_key(endpoint_id, key).await
-}
-
-/// [`IdentityStore::delete_relay_key`] of [`identity_store`].
-pub async fn delete_relay_key(endpoint_id: i32) -> Result<(), String> {
-    identity_store().delete_relay_key(endpoint_id).await
+    identity_store()?.vapid_key().await
 }
 
 #[cfg(test)]
@@ -555,6 +545,39 @@ mod tests {
         let identity = new_identity().unwrap();
         let back = decode_identity(&encode_identity(&identity)).unwrap();
         assert_eq!(back.host_id(), identity.host_id());
+    }
+
+    #[cfg(not(feature = "tauri-runtime"))]
+    #[tokio::test]
+    async fn server_uses_the_existing_data_directory_token_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tokens.json");
+        let data = dir.path().to_str().unwrap();
+        temp_env::async_with_vars([("CODEG_DATA_DIR", Some(data))], async {
+            let store = IdentityStore::new(Arc::new(KeyringBackend));
+            let id = store.load_or_create().await.unwrap().host_id();
+            store.set_relay_key(1, "test-only").await.unwrap();
+            let push = store.vapid_key().await.unwrap();
+            let tokens: HashMap<String, String> =
+                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert_eq!(tokens.len(), 3);
+            assert_eq!(tokens["secret:relay-key:1"], "test-only");
+            assert!(tokens.contains_key("secret:relay-identity"));
+            assert!(tokens.contains_key("secret:relay-vapid"));
+            let restarted = IdentityStore::new(Arc::new(KeyringBackend));
+            assert_eq!(restarted.load().await.unwrap().unwrap().host_id(), id);
+            assert_eq!(
+                restarted.vapid_key().await.unwrap().public_key(),
+                push.public_key()
+            );
+            assert_eq!(
+                restarted.relay_key(1).await.unwrap().as_deref(),
+                Some("test-only")
+            );
+            restarted.delete_relay_key(1).await.unwrap();
+            assert_eq!(store.relay_key(1).await.unwrap(), None);
+        })
+        .await;
     }
 
     #[tokio::test]

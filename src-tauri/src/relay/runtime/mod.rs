@@ -131,6 +131,7 @@ fn is_terminal_code(code: &str) -> bool {
             | "srn_host_limit"
             | "srn_host_taken"
             | "key_rejected"
+            | error_code::REPLACED
             | "not_a_relay"
     )
 }
@@ -168,21 +169,16 @@ fn view_error(err: &LinkError) -> RelayLinkError {
     }
 }
 
-fn other_error(message: impl Into<String>) -> RelayLinkError {
-    RelayLinkError {
-        code: "other".into(),
-        message: message.into(),
-    }
+fn key_save_error(_: String) -> AppCommandError {
+    AppCommandError::io_error("The relay's access key could not be saved")
+        .with_detail("key_save_failed")
 }
 
 /// What a relay shows while the host identity cannot be read (S3.11).
 fn identity_error(error: &AppCommandError) -> RelayLinkError {
     RelayLinkError {
         code: error_code::IDENTITY_UNAVAILABLE.into(),
-        message: match &error.detail {
-            Some(detail) => format!("{}: {detail}", error.message),
-            None => error.message.clone(),
-        },
+        message: error.message.clone(),
     }
 }
 
@@ -379,11 +375,13 @@ impl Slot {
 
     /// Shows a configuration problem in place of a link (S3.11).
     fn is_placeholder(&self) -> bool {
-        let identity_problem = matches!(
-            &self.view,
-            View::Error(error) if error.code == error_code::IDENTITY_UNAVAILABLE
-        );
-        self.handle.is_none() && self.starter.is_none() && identity_problem
+        self.handle.is_none()
+            && self.starter.is_none()
+            && matches!(
+                &self.view,
+                View::Error(error) | View::Connecting(Some(error))
+                    if matches!(error.code.as_str(), error_code::IDENTITY_UNAVAILABLE | error_code::KEY_UNAVAILABLE)
+            )
     }
 }
 
@@ -676,41 +674,57 @@ impl RelayRuntime {
         let endpoints = relay_service::list_relay_endpoints(db)
             .await
             .map_err(db_error)?;
-        let (id, inserted) = match endpoints.iter().find(|endpoint| endpoint.url == origin) {
-            Some(endpoint) => {
-                if !endpoint.enabled {
-                    relay_service::update_relay_endpoint(db, endpoint.id, None, Some(true))
-                        .await
-                        .map_err(db_error)?;
-                }
-                let stored = self.deps.identity.relay_key(endpoint.id).await;
-                if matches!(&stored, Ok(Some(stored)) if stored == key) {
-                    return Ok(());
-                }
-                (endpoint.id, false)
+        if let Some(endpoint) = endpoints.iter().find(|endpoint| endpoint.url == origin) {
+            // An unreadable key is not an invitation to overwrite it.
+            let stored = self
+                .deps
+                .identity
+                .relay_key(endpoint.id)
+                .await
+                .map_err(|_| {
+                    AppCommandError::io_error("The relay's access key could not be read")
+                })?;
+            if stored.as_deref() != Some(key) {
+                self.deps
+                    .identity
+                    .set_relay_key(endpoint.id, key)
+                    .await
+                    .map_err(key_save_error)?;
+                self.stop_slot(&own_link_id(endpoint.id));
             }
-            None => {
-                if endpoints.len() >= MAX_OWN_RELAYS {
-                    return Err(own_relay_error(OwnRelayProblem::TooMany));
-                }
-                let row =
-                    relay_service::insert_relay_endpoint(db, &default_relay_name(origin), origin)
-                        .await
-                        .map_err(db_error)?;
-                (row.id, true)
+            if !endpoint.enabled {
+                relay_service::update_relay_endpoint(db, endpoint.id, None, Some(true))
+                    .await
+                    .map_err(db_error)?;
             }
-        };
-        if let Err(error) = self.deps.identity.set_relay_key(id, key).await {
-            if inserted {
-                // No relay without its key: it could never log in.
-                let _ = relay_service::delete_relay_endpoint(db, id).await;
+        } else {
+            if endpoints.len() >= MAX_OWN_RELAYS {
+                return Err(own_relay_error(OwnRelayProblem::TooMany));
             }
-            return Err(
-                AppCommandError::io_error("The relay's access key could not be saved")
-                    .with_detail(error),
-            );
+            self.insert_own(&default_relay_name(origin), origin, key)
+                .await?;
         }
         Ok(())
+    }
+
+    async fn insert_own(
+        &self,
+        name: &str,
+        origin: &str,
+        key: &str,
+    ) -> Result<i32, AppCommandError> {
+        let db = &self.deps.db;
+        let row = relay_service::insert_relay_endpoint(db, name, origin)
+            .await
+            .map_err(|err| match err {
+                DbError::Conflict(_) => own_relay_error(OwnRelayProblem::Duplicate),
+                other => db_error(other),
+            })?;
+        if let Err(error) = self.deps.identity.set_relay_key(row.id, key).await {
+            let _ = relay_service::delete_relay_endpoint(db, row.id).await;
+            return Err(key_save_error(error));
+        }
+        Ok(row.id)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -1156,23 +1170,48 @@ impl RelayRuntime {
             .map(|name| name.trim().to_string())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| default_relay_name(&origin));
-        let row = relay_service::insert_relay_endpoint(&self.deps.db, &name, &origin)
+        let id = self.insert_own(&name, &origin, key.as_str()).await?;
+        self.reconcile().await?;
+        self.link_status(&own_link_id(id))
+            .ok_or_else(|| AppCommandError::not_found("relay not found"))
+    }
+
+    /// Replace a key without deleting the endpoint, changing its identity or
+    /// enabling a disabled relay. Check the origin *before* the network probe.
+    pub async fn replace_own_key(
+        &self,
+        id: &str,
+        link: &str,
+    ) -> Result<RelayLinkStatus, AppCommandError> {
+        let _config = self.config_lock.lock().await;
+        let missing = || AppCommandError::not_found("relay not found");
+        let endpoint_id = parse_own_link_id(id).ok_or_else(missing)?;
+        let endpoint = relay_service::get_relay_endpoint(&self.deps.db, endpoint_id)
             .await
-            .map_err(|err| match err {
-                DbError::Conflict(_) => own_relay_error(OwnRelayProblem::Duplicate),
-                other => db_error(other),
-            })?;
-        if let Err(error) = self.deps.identity.set_relay_key(row.id, key.as_str()).await {
-            // No relay without its key: it could never log in.
-            let _ = relay_service::delete_relay_endpoint(&self.deps.db, row.id).await;
+            .map_err(db_error)?
+            .ok_or_else(missing)?;
+        let (origin, key) = codeg_relay_proto::AccessKey::parse_relay_link(link)
+            .map_err(|_| own_relay_error(OwnRelayProblem::InvalidLink))?;
+        if origin != endpoint.url {
             return Err(
-                AppCommandError::io_error("The relay's access key could not be saved")
-                    .with_detail(error),
+                AppCommandError::invalid_input("This link belongs to a different relay")
+                    .with_detail("relay_origin_mismatch"),
             );
         }
+        self.deps
+            .probe
+            .probe(&origin, key.as_str())
+            .await
+            .map_err(own_relay_error)?;
+        self.deps
+            .identity
+            .set_relay_key(endpoint_id, key.as_str())
+            .await
+            .map_err(key_save_error)?;
+        let id = own_link_id(endpoint_id);
+        self.stop_slot(&id);
         self.reconcile().await?;
-        self.link_status(&own_link_id(row.id))
-            .ok_or_else(|| AppCommandError::not_found("relay not found"))
+        self.link_status(&id).ok_or_else(missing)
     }
 
     /// Renames and/or switches a self-hosted relay.
@@ -1381,7 +1420,7 @@ impl RelayRuntime {
                 let failed = runtime.state().reconcile_failed;
                 let done = !failed
                     || match runtime.reconcile_once().await {
-                        Ok(()) => true,
+                        Ok(()) => !runtime.state().reconcile_failed,
                         Err(error) => {
                             tracing::warn!(target: "codeg_lib::relay", "[RELAY] still failing: {}", error.message);
                             false
@@ -1401,9 +1440,9 @@ impl RelayRuntime {
         if let Some(identity) = self.state().identity.clone() {
             return Ok(identity);
         }
-        let identity = self.deps.identity.load_or_create().await.map_err(|error| {
+        let identity = self.deps.identity.load_or_create().await.map_err(|_| {
             AppCommandError::io_error("The relay identity could not be read or created")
-                .with_detail(error)
+                .with_detail(error_code::IDENTITY_UNAVAILABLE)
         })?;
         let mut state = self.state();
         Ok(state.identity.get_or_insert(identity).clone())
@@ -1427,7 +1466,7 @@ impl RelayRuntime {
     /// installing them. A failure is also tried again in the background.
     async fn reconcile(&self) -> Result<(), AppCommandError> {
         let result = self.reconcile_once().await;
-        if result.is_err() {
+        if self.state().reconcile_failed {
             self.schedule_reconcile_retry();
         }
         result
@@ -1435,7 +1474,12 @@ impl RelayRuntime {
 
     async fn reconcile_once(&self) -> Result<(), AppCommandError> {
         let result = self.reconcile_links().await;
-        self.state().reconcile_failed = result.is_err();
+        // A transient read error on one endpoint must neither stop healthy
+        // links nor make a successful configuration change look unsaved.
+        let mut state = self.state();
+        state.reconcile_failed = result.is_err() || state.slots.values().any(|slot| {
+            matches!(&slot.view, View::Connecting(Some(error)) if error.code == error_code::KEY_UNAVAILABLE)
+        });
         result
     }
 
@@ -1583,26 +1627,20 @@ impl RelayRuntime {
                                 ));
                                 slot
                             }
-                            Ok(None) => {
-                                let mut slot = Slot::new(
-                                    generation,
-                                    View::Error(other_error(
-                                        "the relay's access key is missing; add the relay again",
-                                    )),
-                                );
-                                slot.url = Some(endpoint.url.clone());
-                                slot
-                            }
-                            Err(error) => {
-                                let mut slot = Slot::new(
-                                    generation,
-                                    View::Error(other_error(format!(
-                                        "the relay's access key could not be read: {error}"
-                                    ))),
-                                );
-                                slot.url = Some(endpoint.url.clone());
-                                slot
-                            }
+                            Ok(None) => Slot::new(
+                                generation,
+                                View::Error(RelayLinkError {
+                                    code: error_code::KEY_MISSING.into(),
+                                    message: "access key missing; update this relay's key".into(),
+                                }),
+                            ),
+                            Err(_) => Slot::new(
+                                generation,
+                                View::Connecting(Some(RelayLinkError {
+                                    code: error_code::KEY_UNAVAILABLE.into(),
+                                    message: "could not read the relay access key; retrying".into(),
+                                })),
+                            ),
                         };
                         state.slots.insert(id, slot);
                     }

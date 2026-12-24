@@ -354,6 +354,7 @@ export function OwnRelayRow({
   const lt = useLooseT()
   const [busy, setBusy] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [replacing, setReplacing] = useState(false)
   const [removing, setRemoving] = useState(false)
   const tokenConfirm = useSharedTokenConfirm()
 
@@ -422,6 +423,12 @@ export function OwnRelayRow({
                     onSelect: () => setRenaming(true),
                   },
                   {
+                    key: "replaceKey",
+                    label: t("replaceKey"),
+                    icon: <KeyRound />,
+                    onSelect: () => setReplacing(true),
+                  },
+                  {
                     key: "remove",
                     label: t("remove"),
                     icon: <Trash2 />,
@@ -444,6 +451,13 @@ export function OwnRelayRow({
           </>
         }
       />
+      {replacing ? (
+        <OwnRelayForm
+          target={link}
+          onDone={() => setReplacing(false)}
+          refresh={refresh}
+        />
+      ) : null}
       {renaming ? (
         <RenameDialog
           title={td("rename.relayTitle")}
@@ -485,11 +499,7 @@ export function AddOwnRelayRow({
   const [open, setOpen] = useState(false)
   if (open && !disabled) {
     return (
-      <AddOwnRelayForm
-        max={max}
-        onDone={() => setOpen(false)}
-        refresh={refresh}
-      />
+      <OwnRelayForm max={max} onDone={() => setOpen(false)} refresh={refresh} />
     )
   }
   return (
@@ -543,12 +553,14 @@ function AddOwnRelayIdle({
   )
 }
 
-function AddOwnRelayForm({
+function OwnRelayForm({
   max,
+  target,
   onDone,
   refresh,
 }: {
-  max: number
+  max?: number
+  target?: RelayLinkStatus
   onDone: () => void
   refresh: () => Promise<void>
 }) {
@@ -565,10 +577,12 @@ function AddOwnRelayForm({
     setChecking(true)
     setProblem(null)
     try {
-      const added = await tokenConfirm.run((...o) =>
-        addOwnRelay({ link: trimmed }, ...o)
+      const saved = await tokenConfirm.run((...o) =>
+        target
+          ? updateOwnRelay({ id: target.id, link: trimmed }, ...o)
+          : addOwnRelay({ link: trimmed }, ...o)
       )
-      toast.success(t("added", { name: added.name }))
+      toast.success(t(target ? "updated" : "added", { name: saved.name }))
       void refresh()
       onDone()
     } catch (e) {
@@ -576,7 +590,7 @@ function AddOwnRelayForm({
       const code = ownRelayProblemOf(e)
       setProblem(
         code
-          ? lt(`relay.own.problems.${code}`, { max })
+          ? lt(`relay.own.problems.${code}`, max == null ? undefined : { max })
           : relayCommandErrorMessage(e, lt)
       )
     } finally {
@@ -587,19 +601,31 @@ function AddOwnRelayForm({
   return (
     <>
       <ItemRow
-        icon={ADD_ROW_ICON}
-        title={t("addTitle")}
+        icon={
+          target ? (
+            <IconBox>
+              <KeyRound className="size-4" />
+            </IconBox>
+          ) : (
+            ADD_ROW_ICON
+          )
+        }
+        title={target ? `${t("replaceKey")} · ${target.url}` : t("addTitle")}
         line={
-          <span>
-            {t("linkHint")}{" "}
-            <button
-              type="button"
-              className="underline underline-offset-2 hover:text-foreground"
-              onClick={() => void openUrl(RELAY_HOSTING_DOCS_URL)}
-            >
-              {t("deployLink")}
-            </button>
-          </span>
+          target ? (
+            t("linkHint")
+          ) : (
+            <span>
+              {t("linkHint")}{" "}
+              <button
+                type="button"
+                className="underline underline-offset-2 hover:text-foreground"
+                onClick={() => void openUrl(RELAY_HOSTING_DOCS_URL)}
+              >
+                {t("deployLink")}
+              </button>
+            </span>
+          )
         }
         controls={<Slot />}
         detail={
@@ -613,6 +639,7 @@ function AddOwnRelayForm({
             <div className="flex items-center gap-2">
               <Input
                 aria-label={t("pasteLabel")}
+                type="password"
                 value={link}
                 onChange={(e) => {
                   setLink(e.target.value)
@@ -635,7 +662,7 @@ function AddOwnRelayForm({
                     aria-hidden="true"
                   />
                 ) : null}
-                {t("check")}
+                {t(target ? "replaceKey" : "check")}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={onDone}>
                 {t("cancel")}

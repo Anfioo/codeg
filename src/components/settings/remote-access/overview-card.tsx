@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils"
 import { ROW_GRID, useLooseT } from "./parts"
 import { selectedRegionName } from "./region-text"
 import {
+  linkStateText,
   onlineRelayLinks,
   ownLinksOf,
   srnIssueOf,
@@ -243,9 +244,12 @@ export function StatusCard({
     }
     actions.push(addButton("default"))
   } else {
-    tone = "off"
+    const failing = relayStatus?.links.find(
+      (link) => link.enabled && link.error
+    )
+    tone = failing ? "warn" : "off"
     title = t("unreachableTitle")
-    line = t("connecting")
+    line = failing ? linkStateText(failing, lt) : t("connecting")
     actions.push(addButton("default"))
   }
 

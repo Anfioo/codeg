@@ -29,6 +29,9 @@ use crate::relay::link::{error_code, DataSocket};
 use crate::relay::srn_regions::RegionLatency;
 use crate::web::event_bridge::{WebEvent, WebEventBroadcaster};
 
+#[cfg(feature = "tauri-runtime")]
+mod profiles;
+
 // ─── Doubles ────────────────────────────────────────────────────────────
 
 #[derive(Default)]
@@ -586,7 +589,23 @@ async fn harness_with_secrets(
     config: RegionsConfig,
     secrets: Arc<dyn SecretBackend>,
 ) -> Harness {
-    let db = fresh_in_memory_db().await.conn;
+    harness_on(
+        fresh_in_memory_db().await.conn,
+        timing,
+        config,
+        secrets,
+        "0.0.0-test",
+    )
+    .await
+}
+
+async fn harness_on(
+    db: DatabaseConnection,
+    timing: Timing,
+    config: RegionsConfig,
+    secrets: Arc<dyn SecretBackend>,
+    version: &str,
+) -> Harness {
     // Each runtime gets a store of its own; leaking one per test is fine.
     let identity: &'static IdentityStore = Box::leak(Box::new(IdentityStore::new(secrets)));
     let broadcaster = Arc::new(WebEventBroadcaster::new());
@@ -609,7 +628,7 @@ async fn harness_with_secrets(
         app: app.clone(),
         regions: regions.clone(),
         host_name: "Test Mac".into(),
-        host_version: "0.0.0-test".into(),
+        host_version: version.into(),
         timing,
     });
     runtime.start().await;
@@ -927,6 +946,81 @@ async fn adding_a_self_hosted_relay_checks_the_link() {
         .await
         .unwrap_err();
     assert_eq!(detail(&error), Some("duplicate"));
+}
+
+#[tokio::test]
+async fn missing_and_rejected_keys_are_repaired_in_place_only_after_a_matching_probe() {
+    let h = harness().await;
+    let (endpoint, id) = h.add_endpoint("https://relay.one").await;
+    h.identity.delete_relay_key(endpoint).await.unwrap();
+    h.switch_on(&id).await;
+    let missing = h.link(&id);
+    assert_eq!(missing.state, RelayLinkState::Error);
+    assert_eq!(missing.error.unwrap().code, error_code::KEY_MISSING);
+    assert_eq!(h.links.count(&id), 0);
+    assert!(!h.runtime.state().reconcile_failed);
+    let before = h.host_id();
+    let key = AccessKey::generate();
+    let wrong = key.relay_link("https://other.example");
+    let error = h.runtime.replace_own_key(&id, &wrong).await.unwrap_err();
+    assert_eq!(detail(&error), Some("relay_origin_mismatch"));
+    assert_eq!(h.probe.probed.load(Ordering::SeqCst), 0);
+    let link = key.relay_link("https://relay.one");
+    let restored = h.runtime.replace_own_key(&id, &link).await.unwrap();
+    assert_eq!(restored.id, id);
+    assert_eq!(restored.name, "Mine");
+    assert_eq!(h.links.latest(&id).key.as_deref(), Some(key.as_str()));
+    let first = h.links.latest(&id);
+    first.send(LinkState::Error(LinkError::new(
+        error_code::KEY_REJECTED,
+        "bad_key",
+    )));
+    wait_until("key rejected", || {
+        h.link_state(&id) == RelayLinkState::Error
+    })
+    .await;
+    let new_key = AccessKey::generate();
+    let link = new_key.relay_link("https://relay.one");
+    *h.probe.answer.lock().unwrap() = Err(OwnRelayProblem::KeyRejected);
+    let error = h.runtime.replace_own_key(&id, &link).await.unwrap_err();
+    assert_eq!(detail(&error), Some(error_code::KEY_REJECTED));
+    assert_eq!(
+        h.identity.relay_key(endpoint).await.unwrap().as_deref(),
+        Some(key.as_str())
+    );
+    assert!(!first.stopped());
+    *h.probe.answer.lock().unwrap() = Ok(());
+    h.runtime.replace_own_key(&id, &link).await.unwrap();
+    assert!(first.stopped());
+    assert_eq!(h.links.latest(&id).key.as_deref(), Some(new_key.as_str()));
+    assert_eq!(h.host_id(), before);
+    h.runtime.update_own(&id, None, Some(false)).await.unwrap();
+    let off = h.runtime.replace_own_key(&id, &link).await.unwrap();
+    assert_eq!(off.state, RelayLinkState::Off);
+    assert_eq!(h.links.count(&id), 2);
+}
+
+#[tokio::test]
+async fn a_locked_access_key_is_retried_without_restarting_healthy_links_or_overwriting_it() {
+    let secrets = Arc::new(LockableSecrets::default());
+    let h = harness_with_secrets(PATIENT, test_regions(), secrets.clone()).await;
+    let (_, healthy) = h.online_relay(10, true).await;
+    let (endpoint, id) = h.add_endpoint("https://relay.two").await;
+    let expected = h.identity.relay_key(endpoint).await.unwrap();
+    secrets.locked.store(true, Ordering::SeqCst);
+    h.switch_on(&id).await;
+    assert_eq!(h.link(&id).error.unwrap().code, error_code::KEY_UNAVAILABLE);
+    assert_eq!(h.link_state(&id), RelayLinkState::Connecting);
+    assert_eq!(h.links.count(&id), 0);
+    assert!(h.runtime.state().reconcile_failed);
+    h.runtime
+        .provision(&[AccessKey::generate().relay_link("https://relay.two")])
+        .await;
+    secrets.locked.store(false, Ordering::SeqCst);
+    wait_until("key read after unlock", || h.links.count(&id) == 1).await;
+    assert_eq!(h.links.latest(&id).key, expected);
+    assert_eq!(h.links.count(&healthy), 1);
+    assert_eq!(h.link_state(&healthy), RelayLinkState::Online);
 }
 
 #[tokio::test]

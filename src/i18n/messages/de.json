@@ -4796,6 +4796,11 @@
         "not_a_relay": "Kein codeg-relay oder eine inkompatible Version",
         "unreachable": "Relay nicht erreichbar; neuer Versuch…",
         "other": "Verbindungsproblem; neuer Versuch…",
+        "key_missing": "Zugriffsschlüssel fehlt. Wähle im Relay-Menü „Schlüssel aktualisieren“ und füge den vollständigen Link ein.",
+        "key_unavailable": "Zugriffsschlüssel nicht lesbar. Prüfe den Schlüsselbund oder die Anmeldedatei. Automatischer Neuversuch…",
+        "replaced": "Eine andere Verbindung nutzt dieselbe Identität auf diesem Relay. Verbindung gestoppt. Behebe den Konflikt und schalte das Relay aus und wieder ein.",
+        "replaced_retry": "Eine andere Verbindung hat diese Identität übernommen. Gleich folgt ein einzelner Neuversuch…",
+        "stopped": "Verbindung gestoppt. Prüfe die Relay-Einstellungen und schalte es wieder ein.",
         "identity_unavailable": "Die Relay-Identität dieses Computers kann nicht gelesen werden (Schlüsselbund gesperrt?); neuer Versuch…"
       },
       "own": {
@@ -4825,6 +4830,8 @@
         "menu": "Mehr zu {name}",
         "add": "Hinzufügen",
         "addTitle": "Eigenes Relay hinzufügen",
+        "replaceKey": "Schlüssel aktualisieren",
+        "updated": "Zugriffsschlüssel für {name} aktualisiert",
         "linkHint": "Füge den Link ein, den das Relay beim ersten Start ausgegeben hat."
       },
       "hosted": {
@@ -4892,6 +4899,8 @@
         "relay_unavailable": "Der Relay-Zugriff startet noch. Versuche es gleich noch einmal.",
         "shared_token_required": "Dieser Browser ist als eines der Geräte angemeldet und kann daher nicht ändern, wer sich verbinden darf. Dafür braucht es das Zugriffstoken selbst oder Codeg auf dem Computer, auf dem es läuft.",
         "not_found": "Das gibt es nicht mehr; es wurde wohl gerade woanders entfernt.",
+        "key_save_failed": "Zugriffsschlüssel nicht gespeichert. Prüfe die Schreibrechte für den Schlüsselbund oder die Anmeldedatei.",
+        "relay_origin_mismatch": "Die Adresse passt nicht. Füge den vollständigen Link des ausgewählten Relays ein.",
         "identity_unavailable": "Die Relay-Identität dieses Computers kann nicht gelesen werden (Schlüsselbund gesperrt?). Entsperre ihn und versuche es erneut."
       },
       "enableError": {
@@ -4912,7 +4921,7 @@
       "identity": "Fernzugriffs-Identität",
       "reset": "Identität zurücksetzen",
       "resetTitle": "Fernzugriffs-Identität zurücksetzen?",
-      "resetDescription": "Alle per QR-Code gekoppelten Geräte werden getrennt und müssen neu gekoppelt werden. Der Direktzugriff ist nicht betroffen.",
+      "resetDescription": "Alle Relay-Kopplungen und der Direktzugriff derselben Telefone werden entfernt. Kopple sie neu. Geräte nur mit Direktzugriff sind nicht betroffen.",
       "resetConfirm": "Zurücksetzen",
       "resetDone": "Fernzugriffs-Identität zurückgesetzt",
       "identityHint": "Gekoppelte Geräte erkennen diesen Computer daran. Setze sie zurück, wenn du vermutest, dass sie offengelegt wurde; alle per QR-Code gekoppelten Geräte müssen sich dann neu koppeln."

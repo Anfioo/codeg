@@ -54,8 +54,9 @@ pub async fn probe_own_relay(origin: &str, key: &str) -> Result<ProbeOk, OwnRela
     let (mut socket, ok) = login(&url, &origin, &identity, credential, None)
         .await
         .map_err(|fail| {
-            tracing::info!(%origin, ?fail, "[relay] checking a self-hosted relay failed");
-            fail.for_probe()
+            let problem = fail.for_probe();
+            tracing::info!(%origin, %problem, "[relay] checking a self-hosted relay failed");
+            problem
         })?;
     close_politely(&mut socket, NORMAL_CLOSE, "checked").await;
     Ok(ProbeOk {

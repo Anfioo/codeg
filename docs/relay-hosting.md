@@ -234,6 +234,19 @@ Only the computer itself, or a browser using *Direct access* with the web
 service token, can approve devices or change relay settings. A device that
 came in through a relay cannot, so a stolen phone cannot let anyone else in.
 
+### Using this desktop build alongside another Codeg
+
+Use a separate data directory for each Host. This desktop build scopes the
+Host identity, Web Push key and relay access keys to the app identifier and
+canonical database path, not the installation path or version. It never reads
+or changes the shared `codeg` relay credentials. A new profile gets a new
+identity when relay access is enabled; pair devices again for that identity.
+`codeg-server` continues to use its data directory's `tokens.json`.
+
+To replace a missing or rejected key, choose **Update key** in the relay's
+menu and paste the full link. Codeg checks the address and key before saving.
+Changing only the access key does not require pairing again.
+
 ### One computer per relay address
 
 A browser keeps the pairing of one computer per site, and with your own
