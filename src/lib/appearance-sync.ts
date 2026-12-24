@@ -6,13 +6,13 @@
  * The backend cannot read localStorage, so two things bridge it to a config
  * snapshot (see `src-tauri/src/commands/config_sync/appearance.rs`):
  *
- * - **Mirror**: whenever a synced key changes, the whole synced set is sent to
- *   the backend, which keeps it in one database row the `appearance` domain
- *   carries. A local desktop window also mirrors on launch, but only when the
- *   database holds nothing yet (see `adoptOrMirrorAppearanceOnLaunch`); a
- *   browser never mirrors on launch, because in server mode every browser has
- *   its own appearance and merely opening one must not replace what the others
- *   set.
+ * - **Mirror**: whenever a synced key changes, the synced set is sent to the
+ *   backend with the names of the keys that changed. The backend keeps one
+ *   database row, which the `appearance` domain carries. A local desktop
+ *   window replaces the row, but adopts the stored values first on launch
+ *   (see `adoptOrMirrorAppearanceOnLaunch`). A browser or phone never mirrors
+ *   on launch: a codeg-server takes just the changed keys from it, a desktop
+ *   app takes nothing.
  * - **Adopt**: a restore / import / rollback returns the applied values to the
  *   client that ran it, which writes them into localStorage and announces each
  *   one as a `storage` event — the path every provider already follows when
@@ -85,15 +85,22 @@ export function readSyncedAppearance(): AppearanceValues {
   return values
 }
 
+/** Synced keys changed in this window that no mirror has delivered yet. */
+const changedKeys = new Set<string>()
+
 export async function mirrorAppearanceNow(): Promise<void> {
   if (typeof window === "undefined") return
+  const changed = [...changedKeys]
+  changedKeys.clear()
   try {
     await getTransport().call<null>("config_sync_mirror_appearance", {
       values: readSyncedAppearance(),
+      changed,
     })
   } catch (err) {
     // A mirror that failed only means the next snapshot carries the previous
-    // appearance; the next change retries.
+    // appearance; the next change retries, these keys included.
+    for (const key of changed) changedKeys.add(key)
     console.error("[appearance-sync] mirror failed", err)
   }
 }
@@ -104,14 +111,18 @@ const THEME_MODES = new Set(["light", "dark", "system"])
 const MIRROR_DELAY_MS = 1000
 let mirrorTimer: ReturnType<typeof setTimeout> | null = null
 
-/** Debounced: a slider drag or a colour picker writes many times a second. */
-export function scheduleAppearanceMirror(delayMs = MIRROR_DELAY_MS): void {
+/**
+ * Mirror a change to `keys` (set or removed). Debounced: a slider drag or a
+ * colour picker writes many times a second.
+ */
+export function scheduleAppearanceMirror(keys: readonly string[]): void {
   if (typeof window === "undefined") return
+  for (const key of keys) changedKeys.add(key)
   if (mirrorTimer !== null) clearTimeout(mirrorTimer)
   mirrorTimer = setTimeout(() => {
     mirrorTimer = null
     void mirrorAppearanceNow()
-  }, delayMs)
+  }, MIRROR_DELAY_MS)
 }
 
 /**
@@ -143,7 +154,7 @@ export async function adoptOrMirrorAppearanceOnLaunch(): Promise<void> {
     // window is, which is what the launch step did before there was an adopt.
     console.error("[appearance-sync] launch read failed", err)
   }
-  scheduleAppearanceMirror()
+  scheduleAppearanceMirror([])
 }
 
 /**
@@ -185,7 +196,7 @@ export function adoptSyncedAppearance(
   values: AppearanceValues | undefined | null
 ): number {
   if (!values || typeof window === "undefined") return 0
-  let changed = 0
+  const changed: string[] = []
   for (const [key, raw] of Object.entries(values)) {
     if (!isSyncedAppearanceKey(key) || typeof raw !== "string") continue
     const value = clean(key, raw)
@@ -198,7 +209,7 @@ export function adoptSyncedAppearance(
     } catch {
       continue
     }
-    changed += 1
+    changed.push(key)
     // Other windows of this origin get a real `storage` event from the write
     // above; this one never does, so it is told the same way.
     window.dispatchEvent(
@@ -211,6 +222,6 @@ export function adoptSyncedAppearance(
       })
     )
   }
-  if (changed > 0) scheduleAppearanceMirror()
-  return changed
+  if (changed.length > 0) scheduleAppearanceMirror(changed)
+  return changed.length
 }

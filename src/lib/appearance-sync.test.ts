@@ -20,6 +20,7 @@ import {
   adoptSyncedAppearance,
   isSyncedAppearanceKey,
   readSyncedAppearance,
+  scheduleAppearanceMirror,
 } from "./appearance-sync"
 
 /** Appearance keys that stay on their machine, and why. Every
@@ -47,7 +48,9 @@ beforeEach(() => {
   vi.useFakeTimers()
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // Deliver what a test left scheduled, or its keys show up in the next one.
+  await vi.runAllTimersAsync()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -155,6 +158,7 @@ describe("adoptSyncedAppearance", () => {
     await vi.runAllTimersAsync()
     expect(call).toHaveBeenCalledWith("config_sync_mirror_appearance", {
       values: { "codeg-theme-color": "red" },
+      changed: ["codeg-theme-color"],
     })
   })
 
@@ -162,6 +166,29 @@ describe("adoptSyncedAppearance", () => {
     expect(adoptSyncedAppearance(undefined)).toBe(0)
     await vi.runAllTimersAsync()
     expect(call).not.toHaveBeenCalled()
+  })
+})
+
+describe("scheduleAppearanceMirror", () => {
+  it("names a change again when the mirror that carried it failed", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    call.mockRejectedValueOnce(new Error("offline"))
+    scheduleAppearanceMirror(["codeg-zoom-level"])
+    await vi.runAllTimersAsync()
+    scheduleAppearanceMirror(["theme"])
+    await vi.runAllTimersAsync()
+    scheduleAppearanceMirror(["codeg-ui-font"])
+    await vi.runAllTimersAsync()
+    logged.mockRestore()
+
+    const changed = (call.mock.calls as unknown[][]).map(
+      ([, args]) => (args as { changed: string[] }).changed
+    )
+    expect(changed).toEqual([
+      ["codeg-zoom-level"],
+      ["codeg-zoom-level", "theme"],
+      ["codeg-ui-font"],
+    ])
   })
 })
 
@@ -180,6 +207,7 @@ describe("adoptOrMirrorAppearanceOnLaunch", () => {
     await vi.runAllTimersAsync()
     expect(call).toHaveBeenCalledWith("config_sync_mirror_appearance", {
       values: { "codeg-zoom-level": "125", theme: "dark" },
+      changed: ["codeg-zoom-level", "theme"],
     })
   })
 
@@ -192,6 +220,7 @@ describe("adoptOrMirrorAppearanceOnLaunch", () => {
       await vi.runAllTimersAsync()
       expect(call).toHaveBeenCalledWith("config_sync_mirror_appearance", {
         values: { "codeg-zoom-level": "125" },
+        changed: [],
       })
     }
   })
@@ -209,6 +238,7 @@ describe("adoptOrMirrorAppearanceOnLaunch", () => {
 
     expect(call).toHaveBeenCalledWith("config_sync_mirror_appearance", {
       values: { "codeg-zoom-level": "125" },
+      changed: [],
     })
     expect(errors).toHaveBeenCalled()
   })
