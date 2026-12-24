@@ -73,7 +73,16 @@ pub async fn relay_update_own_core(
     id: &str,
     name: Option<String>,
     enabled: Option<bool>,
+    link: Option<String>,
 ) -> Result<RelayLinkStatus, AppCommandError> {
+    if let Some(link) = link {
+        if name.is_some() || enabled.is_some() {
+            return Err(AppCommandError::invalid_input(
+                "Update the relay key separately",
+            ));
+        }
+        return runtime.replace_own_key(id, &link).await;
+    }
     runtime.update_own(id, name, enabled).await
 }
 
@@ -184,8 +193,9 @@ pub async fn relay_update_own(
     id: String,
     name: Option<String>,
     enabled: Option<bool>,
+    link: Option<String>,
 ) -> Result<RelayLinkStatus, AppCommandError> {
-    relay_update_own_core(&*require_runtime()?, &id, name, enabled).await
+    relay_update_own_core(&*require_runtime()?, &id, name, enabled, link).await
 }
 
 #[cfg_attr(feature = "tauri-runtime", tauri::command)]

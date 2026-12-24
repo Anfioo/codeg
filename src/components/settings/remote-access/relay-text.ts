@@ -78,6 +78,8 @@ export const RELAY_COMMAND_ERROR_CODES = [
   "srn_region_retired",
   "relay_unavailable",
   "shared_token_required",
+  "key_save_failed",
+  "relay_origin_mismatch",
 ] as const
 
 export type RelayCommandErrorCode = (typeof RELAY_COMMAND_ERROR_CODES)[number]
@@ -165,13 +167,25 @@ export function linkTone(link: RelayLinkStatus): StatusTone {
 /** One line for a link's state. `t` is scoped to `RemoteAccessSettings`. */
 export function linkStateText(link: RelayLinkStatus, t: Translate): string {
   if (!link.enabled || link.state === "off") return t("relay.linkState.off")
-  if (link.state === "error") {
-    return t(`relay.linkError.${link.error?.code ?? "other"}`)
-  }
-  if (link.state === "connecting" && link.error) {
-    // Still retrying, but the last attempt failed: say why, not just
-    // "connecting", so a relay that never comes up is not a mystery.
-    return t(`relay.linkError.${link.error.code}`)
+  if (link.state === "error" || (link.state === "connecting" && link.error)) {
+    const code = link.error?.code
+    if (code === "replaced" && link.state === "connecting") {
+      return t("relay.linkError.replaced_retry")
+    }
+    if (
+      code === "key_missing" ||
+      code === "key_unavailable" ||
+      code === "replaced" ||
+      (code && RELAY_ERROR_CODES.includes(code) && code !== "other")
+    ) {
+      return t(`relay.linkError.${code}`)
+    }
+    // Old backends and unknown codes must not promise a retry on a stopped link.
+    return t(
+      link.state === "error"
+        ? "relay.linkError.stopped"
+        : "relay.linkError.other"
+    )
   }
   return t(`relay.linkState.${link.state}`)
 }

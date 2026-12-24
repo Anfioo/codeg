@@ -104,6 +104,8 @@ export async function updateOwnRelay(
     id: string
     name?: string | null
     enabled?: boolean | null
+    /** Replace only the key, after checking the link against this relay. */
+    link?: string
   },
   options?: CallOptions
 ): Promise<RelayLinkStatus> {
@@ -113,6 +115,7 @@ export async function updateOwnRelay(
       id: params.id,
       name: params.name ?? null,
       enabled: params.enabled ?? null,
+      link: params.link ?? null,
     },
     options
   )

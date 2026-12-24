@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event"
 import { NextIntlClientProvider } from "next-intl"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { MobileUiProvider } from "@/contexts/mobile-ui-context"
 import type { WebServerInfo, WebServiceConfig } from "@/lib/api"
 import { srnRegion, srnRegionStatus } from "@/lib/remote-access/testing"
 import type {
@@ -698,6 +699,42 @@ describe("RemoteAccessSettings — relays", () => {
     await waitFor(() =>
       expect(relayApi.removeOwnRelay).toHaveBeenCalledWith("own-1")
     )
+  })
+
+  it("repairs a missing key at the relay limit without removing the relay", async () => {
+    env.relayStatus = relay({
+      links: [
+        srnLink(),
+        ownLink({
+          state: "error",
+          error: { code: "key_missing", message: "" },
+        }),
+      ],
+      maxOwnRelays: 1,
+    })
+    relayApi.updateOwnRelay.mockResolvedValueOnce(ownLink())
+    render(<MobileUiProvider>{page()}</MobileUiProvider>)
+    await directKnown()
+    expect(statusCard()).toHaveTextContent("Access key missing")
+    expect(statusCard()).not.toHaveTextContent(/retrying|connecting/i)
+    await userEvent.click(
+      screen.getByRole("button", { name: "More for Home relay" })
+    )
+    await userEvent.click(screen.getByRole("menuitem", { name: "Update key" }))
+    const input = screen.getByLabelText("Paste the relay link")
+    expect(input).toHaveAttribute("type", "password")
+    const link = "https://relay.example.com/#key=crk_test"
+    fireEvent.change(input, { target: { value: link } })
+    fireEvent.click(screen.getByRole("button", { name: "Update key" }))
+    await waitFor(() =>
+      expect(relayApi.updateOwnRelay).toHaveBeenCalledWith({
+        id: "own-1",
+        link,
+      })
+    )
+    expect(relayApi.addOwnRelay).not.toHaveBeenCalled()
+    expect(relayApi.removeOwnRelay).not.toHaveBeenCalled()
+    expect(input).not.toBeInTheDocument()
   })
 
   it("resets this computer's identity after asking", async () => {

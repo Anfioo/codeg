@@ -4796,6 +4796,11 @@
         "not_a_relay": "Pas un codeg-relay, ou une version incompatible",
         "unreachable": "Relais injoignable ; nouvelle tentative…",
         "other": "Problème de connexion ; nouvelle tentative…",
+        "key_missing": "Clé d’accès manquante. Choisissez « Mettre à jour la clé » dans le menu du relais et collez le lien complet.",
+        "key_unavailable": "Clé d’accès illisible. Vérifiez le trousseau ou le fichier d’identifiants. Nouvel essai automatique…",
+        "replaced": "Une autre connexion utilise la même identité sur ce relais. Connexion arrêtée. Résolvez le conflit, puis désactivez et réactivez le relais.",
+        "replaced_retry": "Une autre connexion a repris cette identité. Un seul nouvel essai aura lieu sous peu…",
+        "stopped": "Connexion arrêtée. Vérifiez les réglages du relais et réactivez-le.",
         "identity_unavailable": "Impossible de lire l’identité de relais de cet ordinateur (trousseau verrouillé ?) ; nouvelle tentative…"
       },
       "own": {
@@ -4825,6 +4830,8 @@
         "menu": "Plus d’options pour {name}",
         "add": "Ajouter",
         "addTitle": "Ajouter un relais auto-hébergé",
+        "replaceKey": "Mettre à jour la clé",
+        "updated": "Clé d’accès mise à jour pour {name}",
         "linkHint": "Collez le lien affiché par le relais à son premier démarrage."
       },
       "hosted": {
@@ -4892,6 +4899,8 @@
         "relay_unavailable": "L’accès par relais démarre encore. Réessayez dans un instant.",
         "shared_token_required": "Ce navigateur est connecté en tant qu’un des appareils, il ne peut donc pas changer qui peut se connecter. Il faut pour cela le jeton d’accès lui-même, ou Codeg sur l’ordinateur où il tourne.",
         "not_found": "Cela n’existe plus ; c’était peut-être tout juste retiré ailleurs.",
+        "key_save_failed": "Impossible d’enregistrer la clé. Vérifiez les droits d’écriture du trousseau ou du fichier d’identifiants.",
+        "relay_origin_mismatch": "L’adresse ne correspond pas. Collez le lien complet du relais sélectionné.",
         "identity_unavailable": "Impossible de lire l’identité de relais de cet ordinateur (trousseau verrouillé ?). Déverrouillez-le et réessayez."
       },
       "enableError": {
@@ -4912,7 +4921,7 @@
       "identity": "Identité d’accès à distance",
       "reset": "Réinitialiser l’identité",
       "resetTitle": "Réinitialiser l’identité d’accès à distance ?",
-      "resetDescription": "Tous les appareils associés par code QR sont déconnectés et devront être associés à nouveau. L’accès direct n’est pas concerné.",
+      "resetDescription": "Les associations par relais et l’accès direct des mêmes téléphones seront supprimés. Associez-les à nouveau. Les appareils utilisant uniquement l’accès direct ne sont pas concernés.",
       "resetConfirm": "Réinitialiser",
       "resetDone": "Identité d’accès à distance réinitialisée",
       "identityHint": "Les appareils appairés reconnaissent cet ordinateur grâce à elle. Réinitialisez-la si vous la pensez compromise ; tous les appareils appairés par QR code devront être appairés de nouveau."

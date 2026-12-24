@@ -70,6 +70,10 @@ pub fn start(db: DatabaseConnection, emitter: EventEmitter, broadcaster: Arc<Web
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
+    let Ok(identity) = identity::identity_store() else {
+        tracing::error!(target: "codeg_lib::relay", "[RELAY] desktop keychain not initialized");
+        return;
+    };
     let links = env_links(std::env::var(RELAY_LINKS_ENV).ok().as_deref());
     tokio::spawn(async move {
         let regions = SrnRegions::load(db.clone()).await;
@@ -77,7 +81,7 @@ pub fn start(db: DatabaseConnection, emitter: EventEmitter, broadcaster: Arc<Web
             db,
             emitter: emitter.clone(),
             links: Arc::new(RelayLinks),
-            identity: identity::identity_store(),
+            identity,
             srn: Arc::new(SrnAccount::new(regions.clone())),
             probe: Arc::new(RelayProbe),
             app: Arc::new(AppServices { emitter }),
@@ -113,9 +117,10 @@ fn env_links(value: Option<&str>) -> Vec<String> {
 
 /// The desktop's start, from `setup` on the main thread.
 #[cfg(feature = "tauri-runtime")]
-pub fn start_desktop(app: &tauri::AppHandle) {
+pub fn start_desktop(app: &tauri::AppHandle, data_dir: &std::path::Path) {
     use tauri::Manager;
 
+    identity::init_desktop(&app.config().identifier, data_dir);
     let db = app.state::<crate::db::AppDatabase>().conn.clone();
     // Built here, on the main thread: the emitter retains the app handle.
     let emitter = EventEmitter::from_app(app);

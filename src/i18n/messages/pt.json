@@ -4796,6 +4796,11 @@
         "not_a_relay": "Não é um codeg-relay ou a versão é incompatível",
         "unreachable": "Não foi possível alcançar o relay; tentando de novo…",
         "other": "Problema de conexão; tentando de novo…",
+        "key_missing": "Chave ausente. Escolha “Atualizar chave” no menu do relay e cole o link completo.",
+        "key_unavailable": "Não foi possível ler a chave. Verifique o chaveiro ou o arquivo de credenciais. Tentando de novo automaticamente…",
+        "replaced": "Outra conexão usou a mesma identidade neste relay. Conexão interrompida. Resolva o conflito, desligue e ligue o relay.",
+        "replaced_retry": "Outra conexão assumiu esta identidade. Será feita uma única nova tentativa em breve…",
+        "stopped": "Conexão interrompida. Confira a configuração do relay e ative-o novamente.",
         "identity_unavailable": "Não é possível ler a identidade de relay deste computador (chaveiro bloqueado?); tentando de novo…"
       },
       "own": {
@@ -4825,6 +4830,8 @@
         "menu": "Mais opções de {name}",
         "add": "Adicionar",
         "addTitle": "Adicionar relay próprio",
+        "replaceKey": "Atualizar chave",
+        "updated": "Chave de acesso de {name} atualizada",
         "linkHint": "Cole o link que o relay exibiu na primeira vez que iniciou."
       },
       "hosted": {
@@ -4892,6 +4899,8 @@
         "relay_unavailable": "O acesso por relay ainda está iniciando. Tente de novo em instantes.",
         "shared_token_required": "Este navegador entrou como um dos dispositivos, então não pode mudar quem pode se conectar. Isso exige o próprio token de acesso, ou o Codeg no computador em que ele roda.",
         "not_found": "Isso não existe mais; pode ter acabado de ser removido em outro lugar.",
+        "key_save_failed": "Não foi possível salvar a chave. Confira a permissão de escrita no chaveiro ou no arquivo de credenciais.",
+        "relay_origin_mismatch": "O endereço não corresponde. Cole o link completo do relay selecionado.",
         "identity_unavailable": "Não é possível ler a identidade de relay deste computador (chaveiro bloqueado?). Desbloqueie e tente de novo."
       },
       "enableError": {
@@ -4912,7 +4921,7 @@
       "identity": "Identidade do acesso remoto",
       "reset": "Redefinir identidade",
       "resetTitle": "Redefinir a identidade do acesso remoto?",
-      "resetDescription": "Todos os dispositivos pareados por código QR são desconectados e terão de parear de novo. O acesso direto não é afetado.",
+      "resetDescription": "Serão removidos todos os pareamentos por relay e o acesso direto dos mesmos telefones. Pareie-os de novo. Dispositivos que só usam acesso direto não serão afetados.",
       "resetConfirm": "Redefinir",
       "resetDone": "Identidade do acesso remoto redefinida",
       "identityHint": "Os dispositivos pareados reconhecem este computador por ela. Redefina se suspeitar de vazamento; todos os pareados por QR code terão de parear de novo."

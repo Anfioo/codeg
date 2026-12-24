@@ -289,10 +289,7 @@ impl Runner {
         };
         let (mut socket, ok) = match login {
             Ok(login) => login,
-            Err(fail) => {
-                tracing::info!(link = %self.id, origin = %self.origin, ?fail, "[relay] login failed");
-                return self.failed(fail, false);
-            }
+            Err(fail) => return self.failed(fail, false),
         };
         tracing::info!(link = %self.id, origin = %self.origin, "[relay] online");
         let started = Instant::now();
@@ -433,8 +430,8 @@ impl Runner {
                         RelayToHost::ConnGone { conn_id } => {
                             self.emit(LinkEvent::ConnGone { link_id: self.id.clone(), conn_id });
                         }
-                        RelayToHost::DevicesRejected { rev, code, max } => {
-                            tracing::info!(link = %self.id, rev, %code, max, "[relay] the relay rejected the device list");
+                        RelayToHost::DevicesRejected { rev, max, .. } => {
+                            tracing::info!(link = %self.id, rev, max, "[relay] the relay rejected the device list");
                             self.emit(LinkEvent::DevicesRejected { link_id: self.id.clone(), rev, max });
                         }
                         RelayToHost::AuthOk { expires_at } => {
@@ -452,7 +449,7 @@ impl Runner {
                             return Ending::drained();
                         }
                         RelayToHost::Error { code, message } => {
-                            tracing::warn!(link = %self.id, %code, %message, "[relay] the relay reported an error");
+                            // Never log arbitrary peer text: a relay may echo a credential.
                             relay_error = Some((code, message));
                         }
                         other @ (RelayToHost::Challenge { .. } | RelayToHost::Ready { .. }) => {

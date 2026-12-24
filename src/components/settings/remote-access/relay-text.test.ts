@@ -103,6 +103,30 @@ describe("relay-text", () => {
     )
   })
 
+  it("distinguishes credential problems, stopped links and actual retries", () => {
+    const text = (state: "error" | "connecting", code: string) =>
+      linkStateText(
+        link({
+          state,
+          error: { code, message: "" },
+        } as Partial<RelayLinkStatus>),
+        t
+      )
+    for (const code of ["key_missing", "key_rejected", "replaced"]) {
+      expect(text("error", code)).toBe(`relay.linkError.${code}`)
+    }
+    expect(text("connecting", "replaced")).toBe(
+      "relay.linkError.replaced_retry"
+    )
+    expect(text("connecting", "key_unavailable")).toBe(
+      "relay.linkError.key_unavailable"
+    )
+    for (const code of ["other", "unknown"]) {
+      expect(text("error", code)).toBe("relay.linkError.stopped")
+      expect(text("connecting", code)).toBe("relay.linkError.other")
+    }
+  })
+
   it("leaves an unknown failure to the caller's own words", () => {
     expect(knownRelayCommandErrorMessage(new Error("boom"), t)).toBe(null)
     const busy = { code: "c", message: "m", detail: "relay_unavailable" }

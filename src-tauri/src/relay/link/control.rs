@@ -322,7 +322,7 @@ fn closed_for_link(
     // tells the two apart (`Retry::Replaced`).
     if relay_code == Some(code::REPLACED) || close_code == Some(close::REPLACED) {
         return (
-            LinkError::new(error_code::OTHER, REPLACED_MESSAGE),
+            LinkError::new(error_code::REPLACED, REPLACED_MESSAGE),
             Retry::Replaced,
         );
     }

@@ -52,6 +52,8 @@ pub struct UpdateOwnParams {
     pub name: Option<String>,
     #[serde(default)]
     pub enabled: Option<bool>,
+    #[serde(default)]
+    pub link: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -149,9 +151,15 @@ pub async fn relay_update_own(
     Json(params): Json<UpdateOwnParams>,
 ) -> Result<Json<RelayLinkStatus>, AppCommandError> {
     refuse_device(&auth)?;
-    commands::relay_update_own_core(&*require_runtime()?, &params.id, params.name, params.enabled)
-        .await
-        .map(Json)
+    commands::relay_update_own_core(
+        &*require_runtime()?,
+        &params.id,
+        params.name,
+        params.enabled,
+        params.link,
+    )
+    .await
+    .map(Json)
 }
 
 pub async fn relay_remove_own(

@@ -64,8 +64,12 @@ pub mod error_code {
     pub const SRN_HOST_LIMIT: &str = "srn_host_limit";
     /// SpaceRing: this computer is registered to another SpaceRing account.
     pub const SRN_HOST_TAKEN: &str = "srn_host_taken";
-    /// Self-hosted: the relay rejected the access key.
+    /// Self-hosted: missing locally, unreadable, or refused by the relay.
+    pub const KEY_MISSING: &str = "key_missing";
+    pub const KEY_UNAVAILABLE: &str = "key_unavailable";
     pub const KEY_REJECTED: &str = "key_rejected";
+    /// Another connection using the same Host identity took over.
+    pub const REPLACED: &str = "replaced";
     /// Not a codeg-relay, or another protocol version.
     pub const NOT_A_RELAY: &str = "not_a_relay";
     /// TLS, DNS or connect failure.
@@ -96,9 +100,15 @@ pub struct LinkError {
 
 impl LinkError {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+        // A peer's diagnostic (including a close reason) might echo the key.
+        // Keep it out of both logs and status/tooltips.
+        let mut message = message.into();
+        if message.contains("crk_") {
+            message = "relay diagnostic redacted".into();
+        }
         LinkError {
             code,
-            message: message.into(),
+            message,
             status: None,
             retry_after: None,
         }

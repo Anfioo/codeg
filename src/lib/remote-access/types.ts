@@ -37,8 +37,12 @@ export type RelayErrorCode =
   | "srn_host_limit"
   /** SpaceRing: this computer is registered to another SpaceRing account. */
   | "srn_host_taken"
-  /** Self-hosted: the relay rejected the access key. */
+  /** Self-hosted: absent, temporarily unreadable, or refused by the relay. */
+  | "key_missing"
+  | "key_unavailable"
   | "key_rejected"
+  /** Another connection took this identity. Only `connecting` retries. */
+  | "replaced"
   /** The relay is not a codeg-relay or speaks another protocol version. */
   | "not_a_relay"
   /** TLS, DNS or connect failure (still retrying). */
@@ -48,10 +52,7 @@ export type RelayErrorCode =
    * one). The Host tries again by itself every so often.
    */
   | "identity_unavailable"
-  /**
-   * Anything else. Usually still retrying; a link replaced by another Host
-   * (close 4409) stops instead and says so in its message.
-   */
+  /** Anything else. Only `connecting` means it is retrying. */
   | "other"
 
 export interface RelayLinkError {

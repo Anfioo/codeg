@@ -1132,7 +1132,7 @@ mod tauri_app {
 
                 // Relay access: connects to the relays when it is switched on.
                 // After the SRN account above, whose changes it follows.
-                crate::relay::start_desktop(app.handle());
+                crate::relay::start_desktop(app.handle(), &effective_data_dir);
 
                 // Label worktree folders registered before aliases were seeded at
                 // creation with the branch they have checked out, so the sidebar
