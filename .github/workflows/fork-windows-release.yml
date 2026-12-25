@@ -203,6 +203,106 @@ jobs:
           Remove-Item -Recurse -Force $stage
           Get-Item "dist/$name.zip" | Format-List Name, Length
 
+      # The in-app release notes render the body in the interface's language by
+      # splitting it at a long horizontal rule into the English and Chinese
+      # halves (`src/lib/release-notes.ts`), so a single-language body would
+      # stay in that language whatever the locale. Compose the body from the
+      # upstream release's bilingual notes for this base version plus this
+      # fork's own artifact notes inside each half (same order in both
+      # languages). When the upstream release can't be read, publish just the
+      # bilingual fork notes so the update dialog still localizes.
+      - name: Compose release notes
+        id: notes
+        shell: bash
+        env:
+          BASE_VERSION: ${{ inputs.version }}
+          PREFIX: ${{ inputs.prefix }}
+          TAG: ${{ steps.version.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          upstream_body=""
+          if upstream_body="$(gh release view "v${BASE_VERSION}" --repo spacering-net/codeg --json body -q .body 2>/dev/null)"; then
+            [[ -n "$upstream_body" ]] || upstream_body=""
+          fi
+          if [[ -z "$upstream_body" ]]; then
+            echo "::warning::upstream release v${BASE_VERSION} has no readable body; publishing fork notes only"
+          fi
+          UPSTREAM_BODY="$upstream_body" node <<'NODE'
+          const fs = require("fs")
+
+          const upstream = (process.env.UPSTREAM_BODY || "")
+            .replace(/\r\n?/g, "\n")
+            .trim()
+          const baseVersion = process.env.BASE_VERSION
+          const prefix = process.env.PREFIX
+          const tag = process.env.TAG
+          // Same rule the app splits on: at least twelve dashes on their own
+          // line with a blank line above (a shorter rule is ordinary markdown).
+          const SEP = "-----------------------------"
+          const separatorLine =
+            /^ {0,3}(?:(?:-[ \t]*){12,}|(?:\*[ \t]*){12,}|(?:_[ \t]*){12,})$/
+
+          const forkEnglish = [
+            "## Fork build",
+            "",
+            `Windows x64. Base ${baseVersion}, fork revision ${prefix}.`,
+            "",
+            "- `whcodeg_*_x64-setup.exe` — the desktop app, NSIS installer.",
+            "- `*.nsis.zip`, `*.nsis.zip.sig`, `latest.json` — the updater's artifact,",
+            "  its signature, and the manifest the app's update check reads.",
+            `- \`codeg-server-web-${tag}-windows-x64.zip\` —`,
+            "  `codeg-server.exe` with the `web/` export it serves. Unzip it into one",
+            "  folder (`web/` has to sit beside the exe) and run the server from there,",
+            "  or point a host app that embeds Codeg at that folder. It shares the data",
+            "  directory the desktop app uses.",
+            "- `server.json` — where that archive is: version, tag, `url`, `sha256`,",
+            "  `size`. Poll `releases/latest/download/server.json` for it.",
+          ].join("\n")
+
+          const forkChinese = [
+            "## Fork 构建",
+            "",
+            `Windows x64。基于 ${baseVersion}，fork 修订 ${prefix}。`,
+            "",
+            "- `whcodeg_*_x64-setup.exe` — 桌面应用，NSIS 安装包。",
+            "- `*.nsis.zip`、`*.nsis.zip.sig`、`latest.json` — 更新器的构建产物、其签名，以及应用检查更新时读取的清单。",
+            `- \`codeg-server-web-${tag}-windows-x64.zip\` — 包含 \`codeg-server.exe\` 及它提供的 \`web/\` 导出。解压到一个文件夹（\`web/\` 必须和 exe 放在一起），从那里运行服务器，或把内嵌 Codeg 的宿主应用指向那个文件夹。它与桌面应用共用数据目录。`,
+            "- `server.json` — 该压缩包的位置信息：版本、tag、`url`、`sha256`、`size`。轮询 `releases/latest/download/server.json` 即可获取。",
+          ].join("\n")
+
+          // The upstream body is already published as English, a long rule,
+          // Chinese. Put the fork notes at the end of each half, keeping that
+          // one rule as the split. If the upstream body carries no rule, add
+          // ours between the fork halves (works for English-only upstream
+          // notes too). Never add a second rule to a bilingual body: the app
+          // picks the rule with the largest language contrast and two rules
+          // could split inside one language.
+          const lines = upstream ? upstream.split("\n") : []
+          const boundary = lines.findIndex(
+            (line, i) =>
+              separatorLine.test(line) && (i === 0 || lines[i - 1].trim() === ""),
+          )
+          let body
+          if (upstream && boundary >= 0) {
+            const englishNotes = lines.slice(0, boundary).join("\n").trim()
+            const chineseNotes = lines.slice(boundary + 1).join("\n").trim()
+            body = [englishNotes, forkEnglish, SEP, chineseNotes, forkChinese]
+              .filter(Boolean)
+              .join("\n\n")
+          } else {
+            body = [upstream, forkEnglish, SEP, forkChinese]
+              .filter(Boolean)
+              .join("\n\n")
+          }
+
+          const delimiter = "FORK_RELEASE_NOTES_EOF"
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `body<<${delimiter}\n${body}\n${delimiter}\n`,
+          )
+          NODE
+
       - name: Build installer and publish release
         uses: tauri-apps/tauri-action@v0.6.1
         env:
@@ -219,19 +319,7 @@ jobs:
         with:
           tagName: ${{ steps.version.outputs.tag }}
           releaseName: codeg ${{ steps.version.outputs.tag }}
-          releaseBody: |
-            Fork build. Windows x64. Base ${{ inputs.version }}, fork revision ${{ inputs.prefix }}.
-
-            - `whcodeg_*_x64-setup.exe` — the desktop app, NSIS installer.
-            - `*.nsis.zip`, `*.nsis.zip.sig`, `latest.json` — the updater's artifact,
-              its signature, and the manifest the app's update check reads.
-            - `codeg-server-web-${{ steps.version.outputs.tag }}-windows-x64.zip` —
-              `codeg-server.exe` with the `web/` export it serves. Unzip it into one
-              folder (`web/` has to sit beside the exe) and run the server from there,
-              or point a host app that embeds Codeg at that folder. It shares the data
-              directory the desktop app uses.
-            - `server.json` — where that archive is: version, tag, `url`, `sha256`,
-              `size`. Poll `releases/latest/download/server.json` for it.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           tauriScript: pnpm tauri
