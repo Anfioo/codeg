@@ -434,14 +434,12 @@ jobs:
           Copy-Item $exe $stage
           Copy-Item -Recurse "out" (Join-Path $stage "web")
           # The speech engine, in a directory of its own: the program and the
-          # libraries beside it, which is where the server finds it.
+          # libraries beside it, which is where the server finds it. Its real
+          # recognition test ran in the speech-windows job above.
           Copy-Item -Recurse $speech (Join-Path $stage "codeg-speech")
-          # Its libraries load and it has an engine: with nothing to test it
-          # exits 1, a stand-in without an engine 2.
-          $PSNativeCommandUseErrorActionPreference = $false
-          & (Join-Path $stage "codeg-speech/codeg-speech.exe") --self-test
-          if ($LASTEXITCODE -ne 1) {
-            throw "packaged codeg-speech.exe is not the engine, or does not start (exit $LASTEXITCODE)"
+          $packed = Join-Path $stage "codeg-speech/codeg-speech.exe"
+          if (-not (Test-Path $packed) -or (Get-Item $packed).Length -eq 0) {
+            throw "codeg-speech.exe missing or empty in the packaged archive"
           }
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath "dist/$name.zip"
           # Only the archive is kept; the staging copy is already inside it.
