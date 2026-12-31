@@ -257,6 +257,11 @@ fn answer_words(card: &AskCard, answer: &Value) -> String {
     }
 }
 
+/// The mode a native plan card's option goes on in.
+fn target_mode(option: &PermissionOptionInfo) -> Option<&str> {
+    option.meta.as_ref()?.get("targetMode")?.as_str()
+}
+
 /// The option of a plan permission that answers `decision` (7.3.1):
 /// approving goes on in the work's own mode — the default one
 /// when it was set to plan — never in one that clears the context; sending
@@ -274,6 +279,20 @@ fn plan_option(card: &AskCard, decision: PlanApprovalDecision) -> Option<String>
     };
     let approve = decision == PlanApprovalDecision::Approve;
     match card.flavor {
+        // A native card names the mode each option goes on in. An approval
+        // never picks one the work wasn't set to.
+        Some(PlanPermission::ClaudeExitPlan)
+            if approve && card.options.iter().any(|o| target_mode(o).is_some()) =>
+        {
+            let set = card.exec_mode.as_deref().filter(|mode| *mode != "plan");
+            let goes_on_in = |mode: &str| {
+                card.options
+                    .iter()
+                    .find(|o| target_mode(o) == Some(mode))
+                    .map(|o| o.option_id.clone())
+            };
+            set.and_then(goes_on_in).or_else(|| goes_on_in("default"))
+        }
         Some(PlanPermission::ClaudeExitPlan) if approve => {
             let wanted = match card.exec_mode.as_deref() {
                 Some("acceptEdits") => "exit-plan-accept-edits",
@@ -1791,7 +1810,7 @@ impl PersonalAgentEngine {
                             lines.push(format!("  - {} — {}", o.label, o.description.trim()));
                         }
                     }
-                    if !q.options.is_empty() {
+                    if q.allow_other && !q.options.is_empty() {
                         lines.push("  (or write an answer of your own as `text`)".into());
                     }
                 }
@@ -2152,6 +2171,13 @@ pub fn question_answer(questions: &[QuestionSpec], raw: &Value) -> Result<Questi
             }
         }
         if let Some(text) = item.get("text").and_then(|t| t.as_str()).map(str::trim).filter(|t| !t.is_empty()) {
+            if !spec.allow_other && !spec.options.is_empty() {
+                return Err(format!(
+                    "question \"{}\" takes only its options: {}",
+                    cut(&spec.question, 80),
+                    spec.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>().join(", ")
+                ));
+            }
             labels.push(text.to_string());
         }
         if labels.is_empty() {
@@ -2228,6 +2254,13 @@ mod tests {
         let one = vec![spec("a", false, &[])];
         let a = question_answer(&one, &json!([{ "text": "Use A" }])).unwrap();
         assert_eq!(a.answers[0].labels, vec!["Use A"]);
+        // One that takes nothing but its options.
+        let closed = vec![QuestionSpec {
+            allow_other: false,
+            ..spec("a", false, &["A", "B"])
+        }];
+        assert!(question_answer(&closed, &json!([{ "text": "Use C" }])).is_err());
+        assert!(question_answer(&closed, &json!([{ "choose": "B" }])).is_ok());
     }
 
     #[test]
@@ -2264,5 +2297,44 @@ mod tests {
         };
         assert_eq!(plan_option(&codex, PlanApprovalDecision::Approve).as_deref(), Some("implement_plan"));
         assert_eq!(plan_option(&codex, PlanApprovalDecision::RequestChanges).as_deref(), Some("revise_plan"));
+    }
+
+    /// A native driver's plan card: its options name the mode they go on in.
+    #[test]
+    fn a_native_plan_is_approved_by_the_mode_its_options_name() {
+        let opt = |id: &str, kind: &str, mode: Option<&str>| PermissionOptionInfo {
+            option_id: id.into(),
+            name: id.into(),
+            kind: kind.into(),
+            meta: mode.map(|mode| json!({ "targetMode": mode })),
+        };
+        let options = vec![
+            opt("plan-bypassPermissions", "allow_once", Some("bypassPermissions")),
+            opt("plan-acceptEdits", "allow_once", Some("acceptEdits")),
+            opt("plan-default", "allow_once", Some("default")),
+            opt("keep", "reject_once", None),
+        ];
+        let asked = json!({ "toolCallId": "call-1", "subject": "plan" });
+        let mut card = AskCard {
+            flavor: PlanPermission::of(&asked, &options),
+            options,
+            ..Default::default()
+        };
+        assert_eq!(card.flavor, Some(PlanPermission::ClaudeExitPlan));
+        let approve = |card: &AskCard| plan_option(card, PlanApprovalDecision::Approve);
+        assert_eq!(approve(&card).as_deref(), Some("plan-default"));
+        card.exec_mode = Some("plan".into());
+        assert_eq!(approve(&card).as_deref(), Some("plan-default"));
+        card.exec_mode = Some("acceptEdits".into());
+        assert_eq!(approve(&card).as_deref(), Some("plan-acceptEdits"));
+        card.exec_mode = Some("auto".into());
+        assert_eq!(approve(&card).as_deref(), Some("plan-default"));
+        assert_eq!(
+            plan_option(&card, PlanApprovalDecision::RequestChanges).as_deref(),
+            Some("keep")
+        );
+        // Nothing the work was set to, nor the default: never the first allow.
+        card.options.retain(|o| o.option_id != "plan-default");
+        assert_eq!(approve(&card), None);
     }
 }

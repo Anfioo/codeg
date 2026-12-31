@@ -60,7 +60,9 @@ export function AskQuestionResultCard({
     [output, questions]
   )
 
-  const isError = !!errorText?.trim()
+  // A question nobody answered is a failed call to some agents (Factory Droid).
+  // It is the declined record here, not an error.
+  const isError = !!errorText?.trim() && !outcome?.declined
   const isRunning = state === "input-available" || state === "input-streaming"
   const isInFlight = !isError && !outcome && isRunning
 
@@ -165,8 +167,8 @@ export function AskQuestionResultCard({
   }
 
   if (isInFlight) {
-    // A live pending question is answered through the PINNED AskQuestionCard
-    // (driven by the connection's `pendingAskQuestion`), not this in-stream
+    // A live open question is answered through the PINNED request card
+    // (driven by the conversation's open requests), not this in-stream
     // record. Until the question text streams onto the wire, claude-agent-acp's
     // arg-less initial `tool_call` leaves `input` empty, so `questions` is []:
     // rendering the bare "awaiting your answer" placeholder here only stacks

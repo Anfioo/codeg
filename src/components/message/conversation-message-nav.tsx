@@ -32,8 +32,9 @@ import {
 import { useLocale, useTranslations } from "next-intl"
 import { Virtualizer, type VirtualizerHandle } from "virtua"
 
+import { OpenNavSubAgentContext } from "@/components/conversations/ask-panel-slot"
 import { CompactDiff } from "@/components/diff/compact-diff"
-import { ViewModeToggle } from "@/components/diff/unified-diff-preview"
+import { ViewModeToggle } from "@/components/diff/view-mode-toggle"
 import { RailIcon } from "@/components/message/activity/rail-icon"
 import {
   DelegationIdentityGlyph,
@@ -928,8 +929,15 @@ const NavSubAgent = memo(function NavSubAgent({
   const t = useTranslations("Folder.chat.delegation")
   const tActivity = useTranslations("Folder.chat.activity")
   const viewerHost = useSessionViewerHost()
-  const { identity, task, status, errorCode, childConversationId } =
-    useDelegationCardModel(source)
+  const openInPanel = useContext(OpenNavSubAgentContext)
+  const {
+    identity,
+    task,
+    status,
+    errorCode,
+    pausedUntil,
+    childConversationId,
+  } = useDelegationCardModel(source)
   // A `resume_delegation` brought this sub-agent back.
   const resumed = source.taskIdHint != null
   // The panel brings its own viewer host; without one there is nowhere to
@@ -964,7 +972,11 @@ const NavSubAgent = memo(function NavSubAgent({
             </span>
           ) : null}
           <span className="ms-auto shrink-0 text-2xs text-muted-foreground">
-            <DelegationStatusWord status={status} errorCode={errorCode} />
+            <DelegationStatusWord
+              status={status}
+              errorCode={errorCode}
+              pausedUntil={pausedUntil}
+            />
           </span>
           {/* The arrow's place is kept on a line that can't open, so the
               status words of every line end in one column. */}
@@ -997,7 +1009,10 @@ const NavSubAgent = memo(function NavSubAgent({
         type="button"
         data-testid="nav-sub-agent"
         title={t("openDetail")}
-        onClick={() => viewerHost.open({ kind: "delegation", source })}
+        onClick={() => {
+          if (openInPanel) openInPanel(source)
+          else viewerHost.open({ kind: "delegation", source })
+        }}
         className={cn(
           line,
           "group/agent text-start outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
